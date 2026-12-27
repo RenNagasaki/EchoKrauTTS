@@ -142,7 +142,7 @@ def download_all(config: Config, languages: Optional[list[str]] = None) -> None:
     """Pre-download the checkpoints for every configured language (install time).
 
     ``languages`` narrows it to those codes. The native bootstrap passes only
-    the ACTIVE language (lazy install, plan ``qwen3-und-lazy-install.md`` §3.3);
+    the ACTIVE language (lazy install, plan ``2026-11-12-qwen3-und-lazy-install.md`` §3.3);
     a language switch is a restart that downloads the next one. The container
     does the same (``src.container download``); without a flag every language.
 

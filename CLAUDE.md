@@ -46,6 +46,7 @@ wenn eine Datei dort gelesen wird; die Dateien unter `docs/claude/` laden NIE vo
 | Docker-Images (eine Engine je Image, `images.json`/`matrix.py`, `src/container.py`) + GitHub-Actions, Voice-Pack-Download (`src/voicepack.py`) | `docker/CLAUDE.md` |
 | Windows-Test vom Mac (auch `--amd` für rocm_win, alle Engines), Pocket-Mirror | `tools/CLAUDE.md` |
 | Release-Pipeline (GitLab: `release-build`, manuell `github-release` + `plugin-bump`, Vertrag des echokraut-Jobs `wrapper-bump`, Reihenfolge) | `docs/claude/release-pipeline.md` |
+| Roadmap (Meilensteine, offene Aufgaben, Backlog; Portal-Profil `docs/project.yml`). Löst das alte `.claude/WORKLOG.md` ab (2026-12-27) | `docs/ROADMAP.md` |
 | Release-Testplan (Wrapper + Installer + Plugin, je Release) | Plugin-Repo `docs/pre-release-ingame-checklist.md` › „🎯 Release-Testplan“ |
 
 ## Release-Asset bauen (`build-release-zip.py`, Repo-Root)

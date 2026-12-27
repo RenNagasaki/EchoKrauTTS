@@ -5,7 +5,7 @@ by convention: ``engine.KNOWN_BACKENDS``, the branches of the bootstrap's instal
 and download steps, and ``engines.json`` in the repo root (what the Echokraut
 plugin offers in its dropdown). A test now holds ``engines.json`` against this
 list, and the bootstrap asks it which venv and which download a given engine
-needs (plan ``docs/plans/qwen3-und-lazy-install.md`` §3.1).
+needs (plan ``docs/plans/archive/2026-11-12-qwen3-und-lazy-install.md`` §3.1).
 
 Importable from the bootstrap (stdlib-only interpreter) and from both venvs, so
 it must stay free of torch/transformers imports.

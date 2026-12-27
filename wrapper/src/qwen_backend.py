@@ -1,6 +1,6 @@
 """Qwen3-TTS backend via faster-qwen3-tts (CUDA graphs) — engines ``qwen-0.6b`` / ``qwen-1.7b``.
 
-Plan ``docs/plans/qwen3-und-lazy-install.md`` §3.5. Same worker contract as the
+Plan ``docs/plans/archive/2026-11-12-qwen3-und-lazy-install.md`` §3.5. Same worker contract as the
 other engines: ``infer_stream`` yields flat float32 at 24 kHz per part, ``infer``
 drains it (one generation path).
 

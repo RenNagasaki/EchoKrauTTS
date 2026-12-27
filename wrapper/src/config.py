@@ -304,7 +304,7 @@ class Config:
     # With -1: days a folder of OLD settings survives once unused. None = auto:
     # 30 when the local plugin started us (parent_pid set), else never (0).
     response_cache_stale_days: Optional[float] = None
-    # --- Qwen3-TTS (faster-qwen3-tts, CUDA graphs; plan qwen3-und-lazy-install.md)
+    # --- Qwen3-TTS (faster-qwen3-tts, CUDA graphs; plan 2026-11-12-qwen3-und-lazy-install.md)
     # Engine id -> HuggingFace repo. Two engines, one backend: the ids are what
     # the plugin stores (`--tts-backend qwen-0.6b` / `qwen-1.7b`).
     qwen_models: dict = field(

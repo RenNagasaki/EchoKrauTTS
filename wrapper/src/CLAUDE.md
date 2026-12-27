@@ -10,7 +10,7 @@ HTTP-Schicht `docs/claude/http-api.md`, Engines `docs/claude/engines.md`, MOSS `
   interfaces so the host reaches it with no config edit — set `api_key` or narrow to `127.0.0.1` to
   lock down). Bool ENV/CLI coercion is name-listed in `_coerce` (`asr_for_missing_ref_text`,
   `xtts_fp16`) — add new bool fields there or they stay strings.
-- `src/engines.py` — **die EINE Engine-Liste** (2026-11-12, Plan `docs/plans/qwen3-und-lazy-install.md`):
+- `src/engines.py` — **die EINE Engine-Liste** (2026-11-12, Plan `docs/plans/archive/2026-11-12-qwen3-und-lazy-install.md`):
   `EngineSpec(id, env, model_module, per_language)`, `KNOWN_BACKENDS` (von `engine.py` re-exportiert),
   `spec_for()` lehnt Unbekanntes mit Namensliste ab. Daten ohne torch-Import (Bootstrap liest es).
   venv-Gruppen: `classic` (f5/xtts/moss/pocket, `.venv`), `qwen` (`.venv-qwen`), `omnivoice`

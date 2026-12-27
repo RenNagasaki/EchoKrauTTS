@@ -100,7 +100,7 @@ die Erkennung in `src/gpu_detect.py` (siehe `wrapper/src/CLAUDE.md`).
   `load_config` aus argv entfernt und sind KEINE Config-Felder (`_server_env` reicht jedes Feld weiter).
 
 ## Multi-backend (lazy install: only the active engine, 2026-11-12)
-- **Lazy install** (Plan `docs/plans/qwen3-und-lazy-install.md`, Nutzerbeschwerde „Ordner zu groß“:
+- **Lazy install** (Plan `docs/plans/archive/2026-11-12-qwen3-und-lazy-install.md`, Nutzerbeschwerde „Ordner zu groß“:
   vorher ~6,6 GB venv + 11,6 GB Gewichte für jeden): `--tts-backend <f5|xtts|moss>` wählt, was
   installiert UND geladen wird; ein Wechsel ist ein Neustart, der Fehlendes nachinstalliert.
   - **venv-Gruppen** (`EngineSpec.group`): `classic` = f5/xtts/moss/pocket im historischen `.venv` (alte

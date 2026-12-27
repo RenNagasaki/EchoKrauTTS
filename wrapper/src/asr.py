@@ -10,7 +10,7 @@ Two sources for the Whisper pipeline (``openai/whisper-large-v3-turbo``):
   ONE process-wide pipeline and also uses it for its ref-text fallback, so
   sharing it means one Whisper in VRAM, not two.
 * **Our own** ``transformers`` pipeline otherwise. Since the bootstrap installs
-  only the ACTIVE engine (plan ``qwen3-und-lazy-install.md`` §3.4), f5-tts is
+  only the ACTIVE engine (plan ``2026-11-12-qwen3-und-lazy-install.md`` §3.4), f5-tts is
   absent under XTTS, MOSS and Qwen — and /asr-check must keep working there.
   Built with the same model and arguments as F5's, so both paths answer alike.
   Works on transformers 4.57 and 5.x.

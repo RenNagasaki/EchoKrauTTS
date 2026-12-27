@@ -42,7 +42,7 @@ Aus der Root-`CLAUDE.md` verschoben (2026-11-13). MOSS: `docs/claude/moss.md`.
   same level (peak 0.62 vs 0.67, rms 0.1264 vs 0.1269), rtf 0.633 (fp32) → 0.448 (fp16), ~1.4×. `engine.health()` reports the effective `xtts_fp16` (backend==xtts AND flag
   AND device==cuda).
 - `src/qwen_backend.py` — **Qwen3-TTS über faster-qwen3-tts 0.5.4 (CUDA-Graphs), Engines `qwen-0.6b` /
-  `qwen-1.7b`, ein Backend** (2026-11-13, Plan `docs/plans/qwen3-und-lazy-install.md`). Eigene
+  `qwen-1.7b`, ein Backend** (2026-11-13, Plan `docs/plans/archive/2026-11-12-qwen3-und-lazy-install.md`). Eigene
   venv-Gruppe `.venv-qwen` (transformers **==5.15.1**; 5.22 bricht den Tokenizer-Encoder; coqui
   braucht <5). Darf NICHTS aus den klassischen Engines importieren. `QwenWorker`: nur `device=="cuda"`
   (ROCm meldet sich so), `warmup()` im Konstruktor, Stimm-Prompt SELBST gebaut
