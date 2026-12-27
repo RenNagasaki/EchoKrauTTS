@@ -5,6 +5,8 @@ Text for the GitHub release of the next tag. When the release is created, move t
 
 ## Unreleased
 
+## 0.0.4.0
+
 - **Remove an engine you no longer use to free disk space.** `GET /engines` lists every engine with
   its installed and active state and the space removing it would free; `POST /engines/<id>/uninstall`
   (loopback only, body `{"confirm":"<id>"}`) deletes its weights, its Python environment when no other
@@ -24,9 +26,8 @@ Text for the GitHub release of the next tag. When the release is created, move t
   `response_cache_max_mb` is gone: there is no size limit, a periodic sweep deletes what is older than
   the window. The cache holds generated speech, also of voices sent inline; deleting the folder is
   always safe. Uninstalling an engine deletes its cache folder too.
-- **XTTS weights now stay in `models/`.** Up to 0.0.3.x, XTTS-v2 (1.8 GB) was downloaded into the
-  home HuggingFace cache (`~/.cache/huggingface`, in Docker `/root/.cache/huggingface` outside the
-  `/data/models` volume, so containers downloaded it again on every start). Existing installs
-  download XTTS once more into `models/` on the first start after the update; the old copy in the
-  home HuggingFace cache (`hub/models--tts-hub--XTTS-v2`) is no longer used and can be deleted by
-  hand.
+- **Docker: XTTS weights now stay in the `/data/models` volume.** Up to 0.0.3.x, the XTTS images
+  downloaded XTTS-v2 (1.8 GB) into `/root/.cache/huggingface`, outside the volume, so every new
+  container downloaded it again. Existing volumes download XTTS once more on the first start after
+  the update. The same applied to a server started without the bootstrap. Installs made by the
+  Echokraut plugin or the start scripts already kept XTTS in `models/` and download nothing.

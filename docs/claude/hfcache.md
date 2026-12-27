@@ -30,9 +30,11 @@ Aus `wrapper/src/CLAUDE.md` verschoben (2026-12-05, Budget).
 - **XTTS ruft `use_models_dir` seit 2026-12-10** (`_resolve_model_dir` UND `XTTSWorker.__init__`, dort vor
   `import_coqui`, weil huggingface_hub den Cache-Pfad beim Import festlegt). Vorher fehlte der Aufruf:
   coqui 0.28 lädt `tts-hub/XTTS-v2` per `snapshot_download` ohne `cache_dir`, die 1,8 GB landeten im
-  Home-Cache des Nutzers (Docker: `/root/.cache/huggingface`, außerhalb des Volumes, Download bei jedem
-  Start) und `/engines` konnte sie nicht freigeben. Bestehende Installationen laden XTTS nach dem Update
-  einmal neu nach `models/`; die alte Kopie im Home-Cache bleibt liegen (Release-Notiz).
+  Home-Cache, wenn der Server OHNE Bootstrap lief (Docker: `/root/.cache/huggingface`, außerhalb des
+  Volumes, Download bei jedem neuen Container). **Native Installationen waren nie betroffen:** der
+  Bootstrap setzt seit 0.0.0.4 `HF_HOME`/`HF_HUB_CACHE` = `models/` in der Server-Umgebung
+  (`_server_env`). Gemessen 2026-12-27 beim Update 0.0.3.2 -> 0.0.4.0 auf Windows: XTTS lag schon in
+  `models/models--tts-hub--XTTS-v2`, Home-Cache leer, kein Download. Docker-Volumes laden XTTS einmal neu.
 
 ## Wem gehört was unter `models/` (2026-12-07, Engine-Deinstallation)
 - `model_paths(config, engine_id)` in jedem Modell-Modul nennt die Pfade einer Engine, ob sie
