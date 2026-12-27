@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build ``wrapper/EchokrauTTS.zip`` — the asset attached to a GitHub release.
 
-Run it, then create the release by hand and upload the file:
+The release pipeline runs it on every wrapper tag (CI job ``release-build``,
+docs/claude/release-pipeline.md); locally it builds the same file:
 
     python build-release-zip.py
 
@@ -168,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     files = collect_files()
     size_kb = output.stat().st_size / 1024
     print(f"{output}: {len(files)} files, {size_kb:.0f} KB")
-    print("Next: create the GitHub release by hand and upload this file as EchokrauTTS.zip")
+    print("Releases are published by the GitLab release pipeline (docs/claude/release-pipeline.md)")
     return 0
 
 

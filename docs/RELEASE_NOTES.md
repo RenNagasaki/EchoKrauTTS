@@ -1,11 +1,12 @@
 # Release notes
 
-Text for the GitHub release of the next tag. When the release is created, move the
-`Unreleased` entries under a heading with the tag and paste them into the release body.
+Text of the GitHub releases. User-facing changes go under `Unreleased`; before tagging, move them under a
+`## <tag>` heading (leaving `Unreleased` empty). The release pipeline checks that and uses the section as
+the release body (docs/claude/release-pipeline.md).
 
 ## Unreleased
 
-## 0.0.4.0
+## 0.0.4.1
 
 - **Remove an engine you no longer use to free disk space.** `GET /engines` lists every engine with
   its installed and active state and the space removing it would free; `POST /engines/<id>/uninstall`

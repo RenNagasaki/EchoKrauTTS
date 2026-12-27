@@ -45,13 +45,16 @@ wenn eine Datei dort gelesen wird; die Dateien unter `docs/claude/` laden NIE vo
 | Bootstrap: Installation, Lazy-Install, venv-Gruppen, Marker, Instanz-Lock, Download-Fortschritt | `wrapper/bootstrap/CLAUDE.md` |
 | Docker-Images (eine Engine je Image, `images.json`/`matrix.py`, `src/container.py`) + GitHub-Actions, Voice-Pack-Download (`src/voicepack.py`) | `docker/CLAUDE.md` |
 | Windows-Test vom Mac (auch `--amd` für rocm_win, alle Engines), Pocket-Mirror | `tools/CLAUDE.md` |
+| Release-Pipeline (GitLab: `release-build`, manuell `github-release` + `plugin-bump`, Vertrag des echokraut-Jobs `wrapper-bump`, Reihenfolge) | `docs/claude/release-pipeline.md` |
 | Release-Testplan (Wrapper + Installer + Plugin, je Release) | Plugin-Repo `docs/pre-release-ingame-checklist.md` › „🎯 Release-Testplan“ |
 
 ## Release-Asset bauen (`build-release-zip.py`, Repo-Root)
-- `python build-release-zip.py` schreibt **`wrapper/EchokrauTTS.zip`** (gitignored); Release danach
-  von Hand auf GitHub anlegen und die Datei hochladen. `--list` zeigt nur, was hineinkäme.
-  Release-Text: `docs/RELEASE_NOTES.md` › `Unreleased` (seit 2026-12-10; nutzerrelevante Änderungen
-  dort eintragen, beim Release unter den Tag verschieben und in den GitHub-Release-Text übernehmen).
+- **Releases macht die GitLab-Pipeline** (seit 2026-12-27, `docs/claude/release-pipeline.md`): ein Tag
+  `X.Y.Z.W` baut und prüft das Zip (`release-build`), `github-release` und `plugin-bump` startet NUR der
+  Release-Owner von Hand, **Claude nie**. `python build-release-zip.py` baut dieselbe Datei lokal
+  (**`wrapper/EchokrauTTS.zip`**, gitignored); `--list` zeigt nur, was hineinkäme.
+  Release-Text: `docs/RELEASE_NOTES.md` (nutzerrelevante Änderungen unter `Unreleased`, vor dem Tag unter
+  `## <tag>` verschieben; `tools/release/check_release.py` prüft das im Tag-Lauf).
   `--amd-test-kit` schreibt stattdessen das Doppelklick-Testpaket für AMD-Tester
   (`wrapper/EchokrauTTS-AMD-Test.zip`, nie ein Release-Asset; siehe `tools/CLAUDE.md` › AMD-Test).
 - **`build-release-zip.bat` im Repo-Root ist der Doppelklick-Weg** (Argumente werden durchgereicht, also
@@ -218,7 +221,8 @@ Nutzer nicht auswählbar, egal wie fertig sie im Wrapper ist.
   GitHub (`RenNagasaki/Echokrautts`) is a read-only full-history mirror (CI, since 2026-12-18). Default branch `main`.
 
 ## CI (`.gitlab-ci.yml`)
-- **Not the C# Dalamud pipeline** — no SonarQube/.NET here. Two stages:
+- **Not the C# Dalamud pipeline** — no SonarQube/.NET here. Stages `test`, `privacy`, `mirror`, `release`
+  (release jobs on four-number tags only: `docs/claude/release-pipeline.md`):
   - `test` (every branch): `python:3.12-slim`, installs only dev deps (`pytest pytest-asyncio
     httpx fastapi numpy`) — NOT `pip install .[dev]` (that pulls f5-tts→torch, which tests mock),
     then `cd wrapper && python -m pytest -q`.
