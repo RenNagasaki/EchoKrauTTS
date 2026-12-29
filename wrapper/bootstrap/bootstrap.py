@@ -5,7 +5,7 @@ as NDJSON ``progress`` events on stdout so the host can render "Step X/6 …".
 Steps already done (markers in ``<wrapper>/.state``) are reported as ``skipped``.
 
 Steps:
-  1. Obtain ``uv``         → <wrapper>/.uv
+  1. Obtain ``uv``         → <wrapper>/.uv/<version>
   2. Pin Python            → uv python install <version>
   3. Detect GPU backend    → cache to .state/detection.json
   4. venv + dependencies   → torch from backend index, then project deps
@@ -19,22 +19,25 @@ modules (``ndjson``, ``config``, ``gpu_detect``, ``procutil``).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
-import time
 import tarfile
+import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 # Make the wrapper's ``src`` package importable regardless of cwd.
 WRAPPER_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WRAPPER_ROOT))
 
-from src import engines, gpu_detect, i18n, install_state, instance, ndjson, procutil, response_cache  # noqa: E402
+from src import engines, gpu_detect, i18n, install_state, instance, ndjson, procutil, response_cache, torch_compat  # noqa: E402
 from src import config as config_mod  # noqa: E402
 from src.config import load_config  # noqa: E402
 
@@ -49,10 +52,19 @@ def _env_dir(group: str = engines.CLASSIC_GROUP) -> Path:
     classic one so tests can redirect it on its own."""
     return VENV_DIR if group == engines.CLASSIC_GROUP else install_state.venv_dir(WRAPPER_ROOT, group)
 
-UV_RELEASE = "https://github.com/astral-sh/uv/releases/latest/download"
+# uv >= 0.14 refuses AMD's rocm_sdk_core wheels (console script "amdclang++"), no opt-out.
+# Same version and checksums in install_win.ps1, install_linux.sh and the Dockerfile.
+UV_VERSION = "0.13.17"
+UV_RELEASE = f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}"
 UV_ASSETS = {
-    "win": ("uv-x86_64-pc-windows-msvc.zip", "uv.exe"),
-    "linux": ("uv-x86_64-unknown-linux-gnu.tar.gz", "uv"),
+    "win": (
+        "uv-x86_64-pc-windows-msvc.zip", "uv.exe",
+        "36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55",
+    ),
+    "linux": (
+        "uv-x86_64-unknown-linux-gnu.tar.gz", "uv",
+        "aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c",
+    ),
 }
 
 
@@ -360,8 +372,13 @@ def _platform_key() -> str:
 
 
 def _uv_path() -> Path:
-    exe = "uv.exe" if _platform_key() == "win" else "uv"
-    return UV_DIR / exe
+    """The pinned uv, in a folder named after its version.
+
+    Not ``.uv/uv(.exe)``: that is where the plugin's installer puts whatever uv
+    is current, and on Windows it is the running parent of this very process, so
+    it could not be replaced. It launches us and is otherwise left alone.
+    """
+    return UV_DIR / UV_VERSION / UV_ASSETS[_platform_key()][1]
 
 
 def _venv_python(group: str = engines.CLASSIC_GROUP) -> Path:
@@ -380,42 +397,70 @@ def _run_uv(args: list[str], index: int, step: str) -> None:
 
 
 # --------------------------------------------------------------------- steps
-def step_uv() -> None:
-    index, step = 1, "uv"
-    if _uv_path().exists() or _is_done(step):
-        ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_present"), skipped=True)
-        return
-    # Use a uv already on PATH if present (still record so reinstall is fast).
-    on_path = shutil.which("uv")
-    if on_path:
-        UV_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(on_path, _uv_path())
-        _mark_done(step)
-        ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_from_path"), done=True)
-        return
+def _uv_version(binary: Path) -> str:
+    """What ``binary --version`` reports ("0.13.17"), empty when it does not run."""
+    words = (procutil.try_run([str(binary), "--version"], timeout=30) or "").split()
+    return words[1] if len(words) > 1 and words[0] == "uv" else ""
 
-    ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_fetching"))
-    key = _platform_key()
-    asset, inner = UV_ASSETS[key]
-    archive = STATE_DIR / asset
-    _download(f"{UV_RELEASE}/{asset}", archive, index, step, i18n.t("step.uv_downloading"))
 
-    UV_DIR.mkdir(parents=True, exist_ok=True)
-    if asset.endswith(".zip"):
+def _place_uv(source: Path) -> None:
+    """Move a complete uv binary to its pinned path; the path never holds half a file."""
+    target = _uv_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if _platform_key() != "win":
+        os.chmod(source, 0o755)
+    for attempt in range(1, 6):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            # A virus scanner reads the fresh .exe for a moment.
+            if attempt == 5:
+                raise
+            time.sleep(0.5 * attempt)
+
+
+def _extract_uv(archive: Path, inner: str, folder: Path) -> Path:
+    if archive.name.endswith(".zip"):
         with zipfile.ZipFile(archive) as zf:
-            zf.extractall(UV_DIR)
+            zf.extractall(folder)
     else:
         with tarfile.open(archive) as tf:
-            tf.extractall(UV_DIR)  # noqa: S202 (trusted release tarball)
-        # Linux tarball nests the binary in a sub-directory.
-        for cand in UV_DIR.rglob(inner):
-            if cand != _uv_path():
-                shutil.move(str(cand), str(_uv_path()))
-            break
-    if key != "win":
-        os.chmod(_uv_path(), 0o755)
-    archive.unlink(missing_ok=True)
-    _mark_done(step)
+            tf.extractall(folder)  # noqa: S202 (checksum verified)
+    # The Linux tarball nests the binary in a sub-directory.
+    return next(p for p in folder.rglob(inner) if p.is_file())
+
+
+def step_uv() -> None:
+    index, step = 1, "uv"
+    if _uv_path().exists():
+        ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_present"), skipped=True)
+        return
+    asset, inner, sha256 = UV_ASSETS[_platform_key()]
+    UV_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=UV_DIR, ignore_cleanup_errors=True) as tmp:
+        on_path = shutil.which("uv")
+        if on_path:
+            candidate = Path(tmp) / inner
+            try:
+                shutil.copy2(on_path, candidate)
+            except OSError as exc:
+                ndjson.log(f"uv on PATH not usable: {exc}")
+            # The copy is asked, not the original: a PATH entry can be a shim
+            # that only works in its own folder.
+            if _uv_version(candidate) == UV_VERSION:
+                _place_uv(candidate)
+                ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_from_path"), done=True)
+                return
+
+        ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_fetching"))
+        archive = Path(tmp) / asset
+        url = f"{UV_RELEASE}/{asset}"
+        _download(url, archive, index, step, i18n.t("step.uv_downloading"))
+        found = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if found != sha256:
+            raise FatalError(i18n.t("boot.checksum_failed", url=url, expected=sha256, found=found))
+        _place_uv(_extract_uv(archive, inner, Path(tmp) / "extracted"))
     ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.uv_installed"), done=True)
 
 
@@ -668,6 +713,95 @@ def _group_transformers(config, group: str) -> str:
     return str(spec["transformers"])
 
 
+def _exit_code_text(code: int) -> str:
+    """An exit code as a person can look it up: Windows crash codes in hex."""
+    if procutil.IS_WINDOWS and not 0 <= code <= 0xFFFF:
+        return f"0x{code & 0xFFFFFFFF:08X}"
+    return str(code)
+
+
+def _is_native_crash(code: int) -> bool:
+    """Killed by the OS rather than ended by Python (NTSTATUS error, POSIX signal)."""
+    return code & 0xFFFFFFFF >= 0xC0000000 if procutil.IS_WINDOWS else code < 0
+
+
+def _signed_exit_code(code: int) -> int:
+    """``code`` in the range ``SystemExit`` passes on: 0xC0000005 would become -1."""
+    return code - 0x1_0000_0000 if procutil.IS_WINDOWS and code > 0x7FFFFFFF else code
+
+
+GPU_PROBE_TIMEOUT = 180.0
+_GPU_PROBE_OK = "echokrautts-gpu-ok"
+_GPU_PROBE = (
+    "import torch; name = torch.cuda.get_device_name(0); "
+    "assert (torch.ones(1, device='cuda') + 1).item() == 2.0; "
+    f"print('{_GPU_PROBE_OK}', name)"
+)
+
+
+def _run_probe(cmd: list[str], timeout: float) -> tuple[int | None, str]:
+    """Run ``cmd``; its exit code (None = timed out) and its combined output.
+
+    Output goes to a file, not a pipe: a venv's ``python.exe`` on Windows is a
+    launcher, and killing it alone leaves the real interpreter holding the pipe,
+    on which ``subprocess.run`` would then wait forever.
+    """
+    with tempfile.TemporaryFile() as sink:
+        proc = subprocess.Popen(  # noqa: S603
+            cmd, stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            **procutil.NO_WINDOW_KWARGS,
+        )
+        try:
+            code: int | None = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code = None
+            if procutil.IS_WINDOWS:
+                procutil.try_run(["taskkill", "/T", "/F", "/PID", str(proc.pid)])
+            proc.kill()
+            proc.wait()
+        sink.seek(0)
+        return code, sink.read().decode("utf-8", errors="replace")
+
+
+def _check_gpu(config, det, py: str, torch_version: str) -> bool:
+    """Try the GPU in a throwaway process; True when the attempt was made.
+
+    ROCm on Windows can die inside its own DLL on the first HIP call (7.2.1 with
+    a display on the integrated graphics, ROCm/TheRock#9992). No ``except``
+    catches that, and f5-tts asks for the GPU at import, so it has to happen here
+    before any engine is imported. A torch that is wrong or does not import is
+    not this function's business: the foundation check rebuilds it.
+    """
+    if det.backend != "rocm_win" or _problem_of(_verify_torch, py, config, torch_version):
+        return False
+    code, output = _run_probe([py, "-c", _GPU_PROBE], GPU_PROBE_TIMEOUT)
+    if code == 0 and _GPU_PROBE_OK in output:
+        return True
+
+    spec = engines.spec_for(config.tts_backend)
+    crashed = code is not None and _is_native_crash(code)
+    if code is None:
+        error = f"no answer after {GPU_PROBE_TIMEOUT:.0f} s"
+    elif crashed:
+        error = f"exit code {_exit_code_text(code)}"
+    else:
+        error = " | ".join(output.strip().splitlines()[-1:]) or f"exit code {_exit_code_text(code)}"
+    if spec.gpu_backends:
+        key = "boot.gpu_probe_crashed" if crashed else "boot.gpu_probe_failed"
+        raise FatalError(i18n.t(key, name=spec.name, error=error))
+
+    on_cpu_anyway = spec.id == "moss" and config.moss_device == "cpu"
+    if on_cpu_anyway:
+        ndjson.log(i18n.t("boot.gpu_probe_unused", name=spec.name, error=error))
+    else:
+        ndjson.log(i18n.t("boot.gpu_probe_cpu", name=spec.name, error=error), level="warning")
+        if crashed:
+            ndjson.log(i18n.t("boot.gpu_crash_hint"), level="warning")
+    config.gpu_backend = "cpu"
+    os.environ[torch_compat.HIDE_GPU_ENV] = "1"
+    return True
+
+
 def step_deps(config, det: gpu_detect.Detection) -> None:
     """Make sure the ACTIVE engine is installed and works — and nothing more.
 
@@ -697,6 +831,7 @@ def step_deps(config, det: gpu_detect.Detection) -> None:
     # re-download torch and, on Windows, collide with whatever still holds
     # `.venv\Scripts` (live, 2026-11-12: the retry after a failed XTTS install
     # died with os error 5 after a minute of waiting). So: reuse it.
+    probed = _venv_python(group).exists() and _check_gpu(config, det, py, torch_version)
     problem = (
         _foundation_problem(group, config, torch_version)
         if has_marker or _venv_python(group).exists()
@@ -740,6 +875,8 @@ def step_deps(config, det: gpu_detect.Detection) -> None:
     python_version = det.python_version or config.python_version
     _create_venv(python_version, index, step, target=_env_dir(group))
     _install_engines(config, det, py, [spec.id], index, step, group=group)
+    if not probed:
+        _check_gpu(config, det, py, torch_version)
     # Verify BEFORE marking done: an engine's resolution can leave a PyPI CPU
     # torch + torchcodec behind, which loads fine and crashes on the first
     # ``torchaudio.load``. Fail loudly so no marker caches a broken venv.
@@ -815,7 +952,7 @@ def _verify_moss(py: str, config) -> None:
     if not (config.moss_install or {}).get("package"):
         return
     _verify_import(
-        py, "MOSS-TTS-Nano", "from moss_tts_nano_runtime import NanoTTSService",
+        py, "MOSS-TTS-Nano", _compat_statement("from moss_tts_nano_runtime import NanoTTSService"),
         hint="Check config.moss_install (it installs --no-deps on purpose).",
     )
 
@@ -840,7 +977,7 @@ def _verify_moss_onnx(py: str, config) -> None:
     """
     if not ((config.moss_onnx_install or {}).get("deps")):
         return  # switched off by config → the engine simply uses PyTorch
-    proc = procutil.run([py, "-c", "import onnxruntime, onnx_tts_runtime"])
+    proc = procutil.run([py, "-c", _compat_statement("import onnxruntime, onnx_tts_runtime")])
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
         raise FatalError(
@@ -1023,7 +1160,7 @@ ENGINE_VERIFIERS = {
 }
 
 
-def _popen_forward(cmd: list[str], env: dict) -> int:
+def _popen_forward(cmd: list[str], env: dict, on_line: Callable[[str], None] | None = None) -> int:
     """Run a venv command, forwarding its stdout line-by-line to ours.
 
     Used for long child runs (model download, server) so their NDJSON reaches
@@ -1046,6 +1183,8 @@ def _popen_forward(cmd: list[str], env: dict) -> int:
         for line in proc.stdout:
             sys.stdout.write(line)
             sys.stdout.flush()
+            if on_line is not None:
+                on_line(line)
     except KeyboardInterrupt:
         # The child is detached (CREATE_NO_WINDOW) and won't receive the console
         # Ctrl+C, so terminate it explicitly instead of leaving it orphaned.
@@ -1081,8 +1220,9 @@ def step_model(config, backend: str = "") -> None:
     cmd = [py, "-m", spec.model_module]
     if spec.per_language:
         cmd.append("--active-language")
-    if _popen_forward(cmd, env) != 0:
-        raise FatalError(i18n.t("boot.model_failed", name=spec.name))
+    code = _popen_forward(cmd, env)
+    if code != 0:
+        raise FatalError(i18n.t("boot.model_failed", name=spec.name, code=_exit_code_text(code)))
     # NOT fatal (MOSS's ONNX graphs): the engine falls back to its slower
     # runtime and says so, and a failed optional download must not cost a user
     # an otherwise working install.
@@ -1187,10 +1327,31 @@ def _backend_env(env: dict, backend: str) -> dict:
     return env
 
 
+class _StartOutcome:
+    """Whether the server's events already told the host how the start went."""
+
+    def __init__(self) -> None:
+        self.reported = False
+
+    def __call__(self, line: str) -> None:
+        if self.reported:
+            return
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return
+        if isinstance(event, dict):
+            self.reported = event.get("event") == "ready" or (
+                event.get("event") == "error" and event.get("fatal") is True
+            )
+
+
 def step_serve(config, backend: str = "") -> int:
     index, step = 6, "serve"
     ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.server_start", host=config.host, port=config.port))
     env = _backend_env(_server_env(config), backend)
+    # A native crash (driver, CUDA/HIP DLL) otherwise leaves no trace on stderr.
+    env.setdefault("PYTHONFAULTHANDLER", "1")
     cmd = [
         str(_venv_python(engines.group_for(engines.spec_for(config.tts_backend), backend))), "-m", "uvicorn",
         "src.server:create_app", "--factory",
@@ -1201,7 +1362,11 @@ def step_serve(config, backend: str = "") -> int:
     # writing to an inherited, block-buffered pipe swallowed the ``ready`` event
     # the host blocks on). Keeps bootstrap.py as the stable parent the host's
     # Process handle tracks.
-    return _popen_forward(cmd, env)
+    outcome = _StartOutcome()
+    code = _popen_forward(cmd, env, on_line=outcome)
+    if code != 0 and not outcome.reported:
+        ndjson.error(i18n.t("boot.server_died", code=_exit_code_text(code)), fatal=True)
+    return _signed_exit_code(code)
 
 
 def verify_installed(config) -> None:
@@ -1236,6 +1401,8 @@ def main(argv: list[str] | None = None) -> int:
     verify_only = VERIFY_ONLY in args
     args = [a for a in args if a not in (INSTALL_ONLY, VERIFY_ONLY)]
     ndjson.starting()
+    # Only this run's own GPU check may hide the GPU from its children.
+    os.environ.pop(torch_compat.HIDE_GPU_ENV, None)
     # Guarantee no orphaned server/VRAM if we die for any reason (SPEC §13.2).
     _install_kill_on_close_job()
     try:

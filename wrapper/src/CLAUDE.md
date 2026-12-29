@@ -155,3 +155,11 @@ HTTP-Schicht `docs/claude/http-api.md`, Engines `docs/claude/engines.md`, MOSS `
   `_one_shot_chunk()` (thin async-iterator adapter over `_infer_chunk`) so the byte/part/first
   bookkeeping and the cancel check exist exactly once.
 - `src/voicepack.py` — Voice-Pack-Download, nur vom Docker-Entrypoint genutzt → Doku in `docker/CLAUDE.md`.
+
+## Start-Events des Servers (2026-12-30)
+- Scheitert `eng.start()`, schickt der Lifespan den Grund als fatales Event (`i18n.Text` mit seinem Schlüssel, sonst
+  `server.engine_failed`) und wirft weiter; der Bootstrap ergänzt dann keinen Exit-Code.
+- Ohne Audio im Samples-Ordner kommt vor `ready` die Warnung `server.no_samples` mit Voice-Pack-Link. Bei der ersten
+  Plugin-Installation ist sie normal: das Plugin lädt die Stimmen erst nach `ready`.
+- `backend: cpu` auf einem AMD-Windows-Rechner heißt: die GPU-Probe des Bootstraps ist gescheitert
+  (`docs/claude/torch-compat.md` › GPU-Probe).

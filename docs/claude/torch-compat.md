@@ -84,3 +84,42 @@ Windows-torch 2.9.1); Erkennung und Installation siehe `wrapper/src/CLAUDE.md` �
 - **AOTriton auf rocm_win:** `_backend_env` setzt `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1` per
   `setdefault` für Modell-Download und Server (ein gesetzter Wert, auch `0`, gewinnt); `/health.rocm_aotriton`
   zeigt den wirksamen Wert. `_server_env(config)` behält seine Signatur (Tests patchen es einargumentig).
+
+## GPU-Probe auf rocm_win (2026-12-30, Nutzer-Report RX 9070 XT + iGPU)
+- **Befund:** ROCm 7.2.1 stürzt beim ersten HIP-Aufruf in `amdhip64_7.dll` ab (0xC0000005), laut AMD offenbar,
+  wenn die integrierte Grafik ein Display treibt (ROCm/TheRock#9992). `HIP_VISIBLE_DEVICES` hilft auf 7.2.1 nicht,
+  der Absturz kommt vor dem Lesen. AMDs Ausweg: Monitor an die Grafikkarte. Ein nativer Absturz beendet den
+  Prozess, der CPU-Rückfall in `Engine.start` (ein `except`) greift also nie.
+- **`_check_gpu` im Bootstrap** rechnet in einem eigenen Prozess einmal auf der GPU (180 s Grenze), höchstens einmal je
+  Lauf, VOR jedem Engine-Import: f5-tts fragt `torch.cuda.is_available()` schon beim Import, die Engine-Prüfung
+  selbst würde abstürzen. Ein falsches oder kaputtes torch überspringt die Probe und führt wie bisher zum Neubau.
+  Nur `rocm_win`, nicht für Pocket (`.venv-cpu`).
+- **`_run_probe` schreibt in eine Datei statt in eine Pipe:** das venv-`python.exe` ist unter Windows nur ein Launcher;
+  nach dessen Ende hielte der echte Interpreter die Pipe offen und `subprocess.run` wartete trotz Timeout ewig.
+- **Folge eines Fehlschlags:** Qwen/OmniVoice → `FatalError` (Monitor-Hinweis nur bei nativem Absturz, sonst der
+  echte Fehler). F5/XTTS/MOSS → `config.gpu_backend = "cpu"` und `ECHOKRAUTTS_HIDE_GPU=1` für alle Kindprozesse;
+  `torch_compat.prepare()` setzt damit `torch.cuda.is_available` auf False und `device_count` auf 0, MOSS ignoriert
+  `moss_device=cuda`. Die venv-Gruppe folgt weiter `rocm_win`. F5/XTTS sind so sehr langsam (OpenBLAS), die Warnung
+  nennt Pocket und MOSS. `main()` löscht eine geerbte Variable.
+- **Live auf AMD ungeprüft** (Tests mit Fakes).
+
+## Deps-Auflösung
+- **Deps install (`step_deps`):** (bis 2026-11-12 EINE Auflösung für f5-tts + coqui-tts; seit dem
+  Lazy-Install je Engine ein Aufruf, jeweils mit dem transformers-Pin.) The torch re-pin +
+  torchcodec-uninstall + `_verify_torch` + `_verify_transformers` guards run afterwards, so any torch
+  or transformers drift fails loudly instead of freezing a broken venv. `step_model` downloads F5
+  (all langs) then XTTS-v2.
+- **transformers MUST be pinned `<5` (`config.transformers_constraint`, default
+  `"transformers>=4.57,<5"`).** coqui-tts imports `transformers.pytorch_utils.isin_mps_friendly`,
+  which transformers **removed in 5.x** (idiap issue #558). coqui-tts declares only
+  `transformers>=4.57` with no upper bound, so an unconstrained resolve picks 5.x → XTTS installs
+  fine but crashes at model-load with `cannot import name 'isin_mps_friendly'`. **4.57.x is the last
+  4.x line** — it still has the symbol AND satisfies `>=4.57`; f5-tts declares no transformers bound
+  so it accepts 4.57.x too. `_verify_transformers` imports the symbol before writing `deps.done`.
+- **Live-verified (2026-07-01)** on an NVIDIA cu128 GPU: f5-tts + coqui-tts co-resolve in one venv
+  against pinned torch 2.7.0+cu128; all 4 F5 models load; XTTS-v2 downloads, loads (18.5 s), and
+  **synthesizes German** (15.3 s audio in 8.4 s, float32 24 kHz). The only blocker was the
+  transformers 5.x issue above, now pinned.
+- **On the AllTalk checkout
+  (`C:\alltalk_tts\echokrautts`) the venv was hot-patched** (`transformers==4.57.6`) after its first
+  install hit the 5.x bug, so XTTS already works there without a full rebuild.

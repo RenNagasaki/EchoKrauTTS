@@ -6,6 +6,18 @@ the release body (docs/claude/release-pipeline.md).
 
 ## Unreleased
 
+- **AMD on Windows: new installations work again.** Since 17 December every new installation on an AMD card
+  stopped with `Invalid entry point name in [console_scripts]: "amdclang++"`: the newest version of the
+  installer tool `uv` refuses AMD's ROCm packages. The wrapper now always uses a fixed, checksum-verified `uv`,
+  also in existing folders; starting the installation again is enough.
+- **AMD on Windows: a crashing ROCm runtime is explained.** On some systems with integrated graphics, AMD's ROCm
+  crashes as soon as the graphics card is used, and the installation only said "did not complete". The card is now
+  tested first. Qwen and OmniVoice stop with the reason and what to do (connect the monitor to the graphics card,
+  update the driver); F5, XTTS and MOSS continue on the CPU with a warning.
+- **A server that fails to start says why**: the engine's own error, or the exit code when it crashed.
+- **A server without voices says so** and links the voice pack. After a first installation by the plugin the
+  message is normal: the plugin adds the voices right afterwards.
+
 ## 0.0.4.1
 
 - **Remove an engine you no longer use to free disk space.** `GET /engines` lists every engine with

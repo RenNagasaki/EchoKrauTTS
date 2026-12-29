@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import sys
+import types
 
 import pytest
 
@@ -175,3 +176,17 @@ def test_use_rocm_conv_sets_the_cudnn_flags(monkeypatch, mode, enabled, benchmar
 def test_use_rocm_conv_without_torch_does_nothing(monkeypatch):
     hide_torch(monkeypatch)
     torch_compat.use_rocm_conv("native")
+
+
+@pytest.mark.parametrize("value, available, count", [("1", False, 0), (None, True, 2)])
+def test_prepare_hides_the_gpu_only_on_request(monkeypatch, fresh_modules, value, available, count):
+    torch = install_torch(monkeypatch, "2.9.1+rocm7.2.1", distributed=False)
+    torch.cuda = types.SimpleNamespace(is_available=lambda: True, device_count=lambda: 2)
+    monkeypatch.delenv(torch_compat.HIDE_GPU_ENV, raising=False)
+    if value:
+        monkeypatch.setenv(torch_compat.HIDE_GPU_ENV, value)
+
+    torch_compat.prepare()
+
+    assert torch.cuda.is_available() is available
+    assert torch.cuda.device_count() == count

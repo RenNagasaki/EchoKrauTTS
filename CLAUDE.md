@@ -11,9 +11,9 @@ longer exists.)
 ## Build / Test
 - Tooling: `uv` (at `~/.local/bin/uv`) + system Python 3.12. No dotnet here.
 - **Unit tests** (mock torch/f5-tts, run anywhere): `wrapper/.venv-test` with `pytest pytest-asyncio
-  httpx fastapi numpy`, then `.venv-test/Scripts/python -m pytest -q` → **643 passed, 3 skipped** (2026-11-15; auf macOS fallen 5 Tests in `test_bootstrap_rocm_windows.py` vorbestehend rot, weil der Bootstrap darwin ablehnt)
+  httpx fastapi numpy`, then `.venv-test/Scripts/python -m pytest -q` → **1280 passed, 4 skipped** (2026-12-30, auch auf macOS)
 - **Prüfkommando: `node .claude/verify.js`** (gitignored, maschinen-lokal) — ruft die Suite im
-  `.venv-test` auf und lässt auf macOS genau `test_bootstrap_rocm_windows.py` aus (Grund oben).
+  `.venv-test` auf.
   (skip = symlink test, Windows privilege). Suite must stay green.
 - **Runtime venv** (`wrapper/.venv`, gitignored): created by the bootstrap with torch+f5-tts.
 
@@ -42,7 +42,8 @@ wenn eine Datei dort gelesen wird; die Dateien unter `docs/claude/` laden NIE vo
 | torch-Kompatibilität: audio_compat, torch_compat (rocm_win: torchcodec-Sperre von coqui, fehlendes `torch.distributed`); Tempo auf rocm_win + Schalter `rocm_conv` | `docs/claude/torch-compat.md` |
 | HuggingFace-Cache (`src/hfcache.py`: Cache-Ort, Symlink-Race, Xet-Warnung; wem gehört was unter `models/`) | `docs/claude/hfcache.md` |
 | Engine-Deinstallation (`src/install_state.py`, `src/uninstall.py`, `/engines`) | `docs/claude/engine-uninstall.md` |
-| Bootstrap: Installation, Lazy-Install, venv-Gruppen, Marker, Instanz-Lock, Download-Fortschritt | `wrapper/bootstrap/CLAUDE.md` |
+| Bootstrap: Installation, Lazy-Install, venv-Gruppen, Marker, Instanz-Lock, uv-Pin | `wrapper/bootstrap/CLAUDE.md` |
+| Download-Fortschritt je Datei (`src/progress.py`, tqdm-Haken) | `docs/claude/bootstrap-progress.md` |
 | Docker-Images (eine Engine je Image, `images.json`/`matrix.py`, `src/container.py`) + GitHub-Actions, Voice-Pack-Download (`src/voicepack.py`) | `docker/CLAUDE.md` |
 | Windows-Test vom Mac (auch `--amd` für rocm_win, alle Engines), Pocket-Mirror | `tools/CLAUDE.md` |
 | Release-Pipeline (GitLab: `release-build`, manuell `github-release` + `plugin-bump`, Vertrag des echokraut-Jobs `wrapper-bump`, Reihenfolge) | `docs/claude/release-pipeline.md` |
@@ -195,6 +196,8 @@ Nutzer nicht auswählbar, egal wie fertig sie im Wrapper ist.
   `step_deps` now **verifies** (`_verify_torch`) torch==config + torchcodec absent BEFORE writing
   `deps.done` — a bad resolution raises `FatalError` (no marker) so the next run rebuilds, instead
   of freezing a venv that crashes on every infer with `Could not load libtorchcodec`.
+- **uv ist auf 0.13.17 gepinnt, nicht auf `latest` zurückstellen** (2026-12-30): uv >= 0.14 lehnt AMDs
+  `rocm_sdk_core`-Wheels ab (`amdclang++`). Details: `wrapper/bootstrap/CLAUDE.md` › Installation.
 - **`uv run` MUST use `--no-project` in the install_* starters.** The starters call
   `uv run python bootstrap.py` and their cwd is `wrapper/`, which has a `pyproject.toml`. Without
   `--no-project`, `uv run` treats it as a project and **auto-creates + syncs `.venv` from pyproject**

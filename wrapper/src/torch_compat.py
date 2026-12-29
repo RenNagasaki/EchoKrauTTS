@@ -21,11 +21,15 @@ from __future__ import annotations
 import importlib
 import importlib.machinery
 import importlib.util
+import os
 import re
 import sys
 import types
 
 from . import audio_compat
+
+HIDE_GPU_ENV = "ECHOKRAUTTS_HIDE_GPU"
+"""Set by the bootstrap when its GPU check failed: run on the CPU without a single HIP call."""
 
 _REDUCE_OPS = ("SUM", "AVG", "PRODUCT", "MIN", "MAX", "BAND", "BOR", "BXOR", "PREMUL_SUM")
 
@@ -53,11 +57,23 @@ def _stub_distributed(torch) -> None:
         dist.is_initialized = lambda: False
 
 
+def gpu_hidden() -> bool:
+    return os.environ.get(HIDE_GPU_ENV) == "1"
+
+
+def _hide_gpu(torch) -> None:
+    # Not HIP_VISIBLE_DEVICES: ROCm 7.2.1 crashes before it reads that.
+    torch.cuda.is_available = lambda: False
+    torch.cuda.device_count = lambda: 0
+
+
 def prepare() -> None:
     """Adapt torch for the engine libraries; idempotent, never imports one of them."""
     torch = _import_torch()
     if torch is None:
         return
+    if gpu_hidden():
+        _hide_gpu(torch)
     _stub_distributed(torch)
     audio_compat.ensure_native_audio_loading()
 

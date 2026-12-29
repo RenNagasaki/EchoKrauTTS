@@ -35,7 +35,7 @@ from typing import Iterator
 
 import numpy as np
 
-from . import hfcache, i18n, ndjson, progress, selftest
+from . import hfcache, i18n, ndjson, progress, selftest, torch_compat
 from .moss_audio import ContractResampler
 from .moss_common import DEFAULT_SAMPLE_RATE, MossWorkerBase
 from .config import Config, load_config
@@ -123,6 +123,8 @@ def _resolve_device(config: Config, device: str) -> str:
     else the user is doing. dml/xpu have no path and map to CPU like the other
     backends.
     """
+    if torch_compat.gpu_hidden():
+        return "cpu"
     forced = (config.moss_device or "auto").strip().lower()
     if forced in ("cpu", "cuda"):
         return forced
@@ -283,6 +285,7 @@ if __name__ == "__main__":
     import traceback
 
     try:
+        torch_compat.prepare()
         download_model(load_config())
     except Exception as exc:  # noqa: BLE001 — surface as a fatal NDJSON error
         traceback.print_exc(file=sys.stderr)

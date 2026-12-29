@@ -490,7 +490,7 @@ def test_the_native_install_does_not_fetch_voices(bootstrap, tmp_path, monkeypat
 
 def _model_step(bootstrap, monkeypatch, tmp_path):
     called: list[list[str]] = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: called.append(list(cmd)) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: called.append(list(cmd)) or 0)
     monkeypatch.setattr(bootstrap, "_venv_python", lambda *_a: tmp_path / "python.exe")
     monkeypatch.setattr(bootstrap.ndjson, "progress", lambda *a, **k: None)
     monkeypatch.setattr(bootstrap.ndjson, "log", lambda *a, **k: None)
@@ -540,7 +540,7 @@ def test_a_failed_optional_download_is_not_fatal(bootstrap, monkeypatch, tmp_pat
 
 def test_a_failed_engine_download_is_fatal_and_leaves_no_marker(bootstrap, monkeypatch, tmp_path, state):
     _model_step(bootstrap, monkeypatch, tmp_path)
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: 1)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: 1)
     with pytest.raises(bootstrap.FatalError):
         bootstrap.step_model(Config(tts_backend="xtts", models_dir=str(tmp_path)))
     assert _markers(state) == []
@@ -602,7 +602,7 @@ def test_legacy_migration_is_a_no_op_without_old_markers(bootstrap, state):
 
 def test_the_server_runs_from_the_active_engines_venv(bootstrap, monkeypatch):
     seen = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: seen.append(cmd) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: seen.append(cmd) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {})
     monkeypatch.setattr(bootstrap, "_venv_python", lambda group="classic": Path(f"venv-{group}/python"))
     monkeypatch.setattr(bootstrap.ndjson, "progress", lambda *a, **k: None)

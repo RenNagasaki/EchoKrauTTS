@@ -308,9 +308,11 @@ if __name__ == "__main__":
     import sys
     import traceback
 
+    from . import torch_compat
     from .config import load_config
 
     try:
+        torch_compat.prepare()
         path = download_model(load_config())
         ndjson.log(i18n.t("model.ready", name=f"MOSS-ONNX ({path})"))
     except Exception as exc:  # noqa: BLE001 — surface as a fatal NDJSON error

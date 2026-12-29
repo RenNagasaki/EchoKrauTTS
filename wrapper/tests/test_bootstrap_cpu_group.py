@@ -161,7 +161,7 @@ def test_a_venv_without_its_marker_but_with_working_engines_is_marked_not_crashe
 @pytest.mark.parametrize("backend, venv", [("rocm_win", ".venv-cpu"), ("cuda", ".venv")])
 def test_model_and_serve_run_pocket_from_its_group_venv(bootstrap, monkeypatch, backend, venv):
     seen: list[list[str]] = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: seen.append(cmd) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: seen.append(cmd) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {})
     config = Config(tts_backend="pocket", language="de")
 
@@ -179,7 +179,7 @@ def test_model_and_serve_run_pocket_from_its_group_venv(bootstrap, monkeypatch, 
 ])
 def test_serve_env_carries_the_aotriton_default_on_rocm_win_only(bootstrap, monkeypatch, preset, backend, expected):
     envs: list[dict] = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: envs.append(env) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: envs.append(env) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {} if preset is None else {AOTRITON: preset})
 
     bootstrap.step_serve(Config(tts_backend="f5"), backend)
@@ -189,7 +189,7 @@ def test_serve_env_carries_the_aotriton_default_on_rocm_win_only(bootstrap, monk
 
 def test_model_env_carries_the_aotriton_default_on_rocm_win(bootstrap, monkeypatch):
     envs: list[dict] = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: envs.append(env) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: envs.append(env) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {})
 
     bootstrap.step_model(Config(tts_backend="f5", language="de"), "rocm_win")

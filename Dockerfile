@@ -21,7 +21,8 @@
 # ============================================================================
 
 ARG PYTHON_VERSION=3.11
-ARG UV_VERSION=0.12.5
+# The bootstrap's pin (UV_VERSION in wrapper/bootstrap/bootstrap.py): it reuses only this version.
+ARG UV_VERSION=0.13.17
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 

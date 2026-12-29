@@ -148,6 +148,8 @@ try {
     if ($ExpectBackend) {
         if (-not $det) { Fail "no .state\detection.json (is another server on port $Port?)" }
         if ($det.backend -ne $ExpectBackend) { Fail "GPU detection chose '$($det.backend)', expected '$ExpectBackend' ($($det.detail))" }
+        # Detection only reads the card's name; a failed GPU check still serves, on the CPU.
+        if ($health.backend -ne $ExpectBackend) { Fail "server runs on '$($health.backend)', expected '$ExpectBackend'" }
     }
     if ($ExpectDevice -and $health.device -ne $ExpectDevice) {
         Fail "/health device is '$($health.device)', expected '$ExpectDevice'"

@@ -21,7 +21,7 @@ gilt für `Dockerfile`, `docker-compose*.yml` und `.github/workflows/` im Repo-R
 - **The build runs the native bootstrap** (`bootstrap.py --install-only`, env `F5W_TTS_BACKEND`,
   `F5W_GPU_BACKEND`, `F5W_TORCH_VERSION`/`F5W_TORCHAUDIO_VERSION`, `F5W_TORCH_INDEX_OVERRIDE`), so
   install order, pins and verifiers exist ONCE. Before: a hand-kept pip mirror of `step_deps` in the
-  Dockerfile. uv comes from the pinned image `ghcr.io/astral-sh/uv:<UV_VERSION>` (`step_uv` takes it
+  Dockerfile. uv comes from the pinned image `ghcr.io/astral-sh/uv:<UV_VERSION>` (same version as the bootstrap's `UV_VERSION`, else it downloads its own; `step_uv` takes it
   from PATH); `UV_PYTHON_INSTALL_DIR=/opt/uv-python` because the venv links to the uv-managed
   interpreter (uv prefers managed over the base image's python), copied unchanged to the runtime
   stage. Builder keeps `build-essential` (sdists); uv cache is a BuildKit cache mount.

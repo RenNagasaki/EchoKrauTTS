@@ -9,6 +9,7 @@ Windows) and a silent regression would only surface at a user's install.
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,7 +40,8 @@ def bootstrap(monkeypatch):
     monkeypatch.setattr(mod, "_is_done", lambda _step: False)
     monkeypatch.setattr(mod, "_mark_done", lambda _step: None)
     monkeypatch.setattr(mod, "_venv_python", lambda *_a: Path("py"))
-    monkeypatch.setattr(mod.procutil, "run", lambda *_a, **_k: None)
+    monkeypatch.setattr(mod, "_platform_key", lambda: "win")
+    monkeypatch.setattr(mod.procutil, "run", lambda *_a, **_k: subprocess.CompletedProcess([], 0, "", ""))
     # One stub for the whole verification block: these tests pin the INSTALL
     # shape, and the block's own composition is covered in test_bootstrap_repair.
     monkeypatch.setattr(mod, "_verify_group", lambda *_a, **_k: None)

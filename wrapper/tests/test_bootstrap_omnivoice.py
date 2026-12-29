@@ -114,7 +114,7 @@ def test_group_transformers_per_group(bootstrap):
 def test_a_restart_with_other_steps_skips_deps_and_model(bootstrap, monkeypatch, tmp_path):
     state = tmp_path / ".state"
     downloads: list[list[str]] = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: downloads.append(list(cmd)) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: downloads.append(list(cmd)) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {})
     first = Config(tts_backend="omnivoice", omnivoice_steps=16, models_dir=str(tmp_path / "models"))
     bootstrap.step_deps(first, _detection(bootstrap))
@@ -206,7 +206,7 @@ def _assert_omnivoice_failure_names_the_engine(bootstrap, monkeypatch):
 
 def test_the_omnivoice_server_runs_from_its_venv(bootstrap, monkeypatch):
     seen = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: seen.append(cmd) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: seen.append(cmd) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {})
     bootstrap.step_serve(Config(tts_backend="omnivoice"))
     assert ".venv-omnivoice" in Path(seen[0][0]).parts

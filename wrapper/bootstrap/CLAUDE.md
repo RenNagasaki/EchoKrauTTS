@@ -3,6 +3,21 @@ Aus der Root-`CLAUDE.md` verschoben (2026-11-13). Das Instanz-Lock wohnt in `src
 die Erkennung in `src/gpu_detect.py` (siehe `wrapper/src/CLAUDE.md`).
 
 ## Installation
+- **uv ist gepinnt (`UV_VERSION`, 0.13.17, mit SHA256; seit 2026-12-30, Nutzer-Report RX 9070 XT).** uv >= 0.14
+  lehnt Wheels mit ungültigen Skriptnamen ab, ohne Schalter dagegen; AMDs `rocm_sdk_core` (7.2.1, auch 7.14.x)
+  hat `amdclang++` → jede neue rocm_win-Installation scheiterte. Vor dem Anheben prüfen, ob AMD die Wheels
+  neu veröffentlicht hat (ROCm/TheRock#10863, #10995). Version und Prüfsummen stehen auch in
+  `install_win.ps1`, `install_linux.sh` und `Dockerfile`; `test_bootstrap_uv.py` vergleicht sie.
+  - Ort `.uv/<version>/`, NICHT `.uv/uv.exe`: dorthin legt der C#-Installer das jeweils neueste uv und startet
+    uns damit, unter Windows ist es also unser laufender Elternprozess und nicht ersetzbar. Es bleibt liegen.
+  - Der Marker `uv.done` zählt nicht mehr, nur die Datei. Ein uv aus dem PATH wird nur übernommen, wenn seine
+    KOPIE genau die gepinnte Version meldet (PATH-Einträge können Shims sein).
+- **GPU-Probe auf rocm_win** (`_check_gpu`, in `step_deps` direkt nach der torch-Prüfung): Details
+  `docs/claude/torch-compat.md` › GPU-Probe.
+- **Der Server stirbt vor `ready` → genau ein fatales Event** (`boot.server_died` mit Exit-Code), außer der Server
+  hat selbst schon eins geschickt (`_StartOutcome` liest seine NDJSON-Zeilen mit). Windows-Absturzcodes gehen
+  als signed 32 bit an den Host: `SystemExit(0xC0000005)` würde zu -1 überlaufen („code -1“ im Report).
+  `PYTHONFAULTHANDLER=1` ist für den Server gesetzt, sonst hinterlässt ein nativer Absturz keine Spur.
 - `src/instance.py` — **ein Installationsordner, ein Besitzer (2026-09-27, aus einem Tester-Log).**
   Der Installer wurde gestartet, während Lauf 1 noch torch installierte. Der zweite Bootstrap machte
   `uv venv --clear` auf ein venv, in das der erste noch schrieb (`Lib: directory is not empty`,
@@ -73,7 +88,8 @@ die Erkennung in `src/gpu_detect.py` (siehe `wrapper/src/CLAUDE.md`).
   `WRAPPER_ROOT` vorn auf `sys.path` und ruft `prepare()` (XTTS zusätzlich `import_coqui()`) vor dem
   Import. Grund: die Probe läuft per `py -c` ohne cwd im venv, `src` wäre sonst die dort installierte
   Kopie. Eine ältere ohne `torch_compat` ließe die Probe scheitern und einen funktionierenden
-  CUDA-venv neu bauen. Die anderen Engines behalten ihre Probe-Befehle unverändert.
+  CUDA-venv neu bauen. Seit 2026-12-30 laufen auch die MOSS-Probes darüber (ausgeblendete GPU); Qwen,
+  OmniVoice und Pocket behalten ihre Probe-Befehle unverändert.
 - **Ehrliche Fehlermeldung bei Engine-Importen (2026-12-05).** `_verify_import` (F5, XTTS, MOSS, Qwen,
   OmniVoice, Pocket) wirft `FatalError(i18n.t("boot.engine_unloadable", ...))`: installiert, lädt
   aber nicht; ein Neustart installiert dasselbe nochmal → Log schicken. Vorher versprachen die Texte
@@ -141,44 +157,4 @@ die Erkennung in `src/gpu_detect.py` (siehe `wrapper/src/CLAUDE.md`).
 - (Historisch) `--tts-backend` (config `tts_backend`, default `f5`) selects the engine. `_default_factory` in `engine.py` picks `F5TTSWorker` vs `XTTSWorker` (XTTS imported
   lazily). Bootstrap forwards the choice via `F5W_TTS_BACKEND`; `/health` reports `tts_backend`.
 
-## Deps-Auflösung
-- **Deps install (`step_deps`):** (bis 2026-11-12 EINE Auflösung für f5-tts + coqui-tts; seit dem
-  Lazy-Install je Engine ein Aufruf, jeweils mit dem transformers-Pin.) The torch re-pin +
-  torchcodec-uninstall + `_verify_torch` + `_verify_transformers` guards run afterwards, so any torch
-  or transformers drift fails loudly instead of freezing a broken venv. `step_model` downloads F5
-  (all langs) then XTTS-v2.
-- **transformers MUST be pinned `<5` (`config.transformers_constraint`, default
-  `"transformers>=4.57,<5"`).** coqui-tts imports `transformers.pytorch_utils.isin_mps_friendly`,
-  which transformers **removed in 5.x** (idiap issue #558). coqui-tts declares only
-  `transformers>=4.57` with no upper bound, so an unconstrained resolve picks 5.x → XTTS installs
-  fine but crashes at model-load with `cannot import name 'isin_mps_friendly'`. **4.57.x is the last
-  4.x line** — it still has the symbol AND satisfies `>=4.57`; f5-tts declares no transformers bound
-  so it accepts 4.57.x too. `_verify_transformers` imports the symbol before writing `deps.done`.
-- **Live-verified (2026-07-01)** on an NVIDIA cu128 GPU: f5-tts + coqui-tts co-resolve in one venv
-  against pinned torch 2.7.0+cu128; all 4 F5 models load; XTTS-v2 downloads, loads (18.5 s), and
-  **synthesizes German** (15.3 s audio in 8.4 s, float32 24 kHz). The only blocker was the
-  transformers 5.x issue above, now pinned.
-- **On the AllTalk checkout
-  (`C:\alltalk_tts\echokrautts`) the venv was hot-patched** (`transformers==4.57.6`) after its first
-  install hit the 5.x bug, so XTTS already works there without a full rebuild.
-
-## Download progress (per-file bars)
-- The bootstrap "model" step (5/6) downloads all F5 checkpoints + XTTS-v2 as sub-processes whose
-  stdout NDJSON is forwarded live. `src/progress.py` gives each individual file its own animated bar
-  by hooking `tqdm` (see project layout). **Ordering is load-bearing:** huggingface_hub/coqui bind
-  their `tqdm` reference at *import* time, so `patched_downloads()` must wrap the FIRST import of
-  those libs — which works only because `download_all`/`download_model` import them lazily *inside*
-  the `with mp.patch():` block. Patch ONCE around the whole `download_all` loop (not per language):
-  HF's `class tqdm(old_tqdm)` is defined once on first import, so re-patching per language would bind
-  all later languages to the first one's label — the per-language label instead comes from
-  `ModelProgress.stage()` mutating shared state the subclass reads at emit time.
-- **Force-enable on non-tty:** coqui creates bars with tqdm's default `disable=None`, which
-  auto-disables on the piped (non-tty) bootstrap stdout → `n` never advances → no progress. The
-  subclass forces `disable=False` when it's `None`, but respects an explicit `True/False` (HF's
-  globally-disabled case). Only *byte* bars (`unit` contains `b`) are reported; iteration/file-count
-  bars are ignored. Reporting is throttled to ~3% (+ a final 100%) and never re-emits a lower/equal
-  percent. A failing `emit` is swallowed so progress can never break a download.
-- **Live-verified (2026-07-03)** against the real huggingface_hub AND coqui in the venv: HF's
-  `class tqdm(old_tqdm)` and coqui's `from tqdm import tqdm` both end up with `_NdjsonTqdm` in their
-  MRO, emit 0→100 per file, and the original tqdm is restored on context exit. Unit tests
-  (`test_progress.py`, 11 tests) drive the subclass against a fake base so no real tqdm is needed.
+Deps-Auflösung (torch-Re-Pin, transformers-Pin): `docs/claude/torch-compat.md` › Deps-Auflösung.

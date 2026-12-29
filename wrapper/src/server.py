@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 from pathlib import Path
 
-from . import engines, i18n, ndjson, response_cache, uninstall, wav
+from . import engines, i18n, ndjson, response_cache, uninstall, voicepack, wav
 from .config import Config, load_config, response_cache_reason
 from .engine import Engine, EngineFailed, MissingRefText, QueueFull, Reference, TtsParams
 from .gpu_detect import detect_backend
@@ -229,6 +229,16 @@ def _require_api_key(config: Config):
     return dep
 
 
+def _warn_without_voices(config: Config) -> None:
+    try:
+        if voicepack.has_samples(config):
+            return
+    except OSError:
+        return
+    url = f"https://github.com/{config.voicepack_repo}/releases"
+    ndjson.log(i18n.t("server.no_samples", path=config.samples_path, url=url), level="warning")
+
+
 async def _parent_watchdog(parent_pid: int, app: FastAPI) -> None:
     """Self-exit when the parent (game) process disappears (SPEC §13.2)."""
     while True:
@@ -320,7 +330,15 @@ def create_app(
             detection = detect_backend(config)
             ndjson.log(f"backend selected: {detection.detail}")
             eng = Engine(config, detection, jobs)
-        await eng.start()
+        try:
+            await eng.start()
+        except Exception as exc:
+            reason = exc.args[0] if exc.args else None
+            if not isinstance(reason, i18n.Text):
+                reason = i18n.t("server.engine_failed", error=f"{type(exc).__name__}: {exc}")
+            ndjson.error(reason, fatal=True)
+            raise
+        _warn_without_voices(config)
         app.state.engine = eng
         app.state.jobs = jobs
         cache.open()

@@ -372,7 +372,7 @@ def test_qwen_foundation_checks_the_exact_transformers(bootstrap, monkeypatch):
 
 def test_the_qwen_server_runs_from_the_qwen_venv(bootstrap, monkeypatch):
     seen = []
-    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env: seen.append(cmd) or 0)
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: seen.append(cmd) or 0)
     monkeypatch.setattr(bootstrap, "_server_env", lambda config: {})
     bootstrap.step_serve(Config(tts_backend="qwen-0.6b"))
     assert ".venv-qwen" in seen[0][0]

@@ -397,3 +397,14 @@ def test_model_paths_are_weights_scratch_and_remote_code(tmp_path):
         code / "moss_tts_nano",
         code / "moss_audio_tokenizer_nano",
     ]
+
+
+@pytest.mark.parametrize("hidden, expected", [("1", "cpu"), (None, "cuda")])
+def test_a_hidden_gpu_wins_over_moss_device_cuda(monkeypatch, hidden, expected):
+    from src import moss_backend, torch_compat
+    from src.config import Config
+
+    monkeypatch.delenv(torch_compat.HIDE_GPU_ENV, raising=False)
+    if hidden:
+        monkeypatch.setenv(torch_compat.HIDE_GPU_ENV, hidden)
+    assert moss_backend._resolve_device(Config(moss_device="cuda"), "cpu") == expected
