@@ -317,7 +317,8 @@ RX 7600 to 7900, PRO W7000 and AI PRO; the pattern lives in `rocm_windows.gpu_pa
 ROCm stack instead of the DirectML fallback. Nothing to configure; `/health` reports what was chosen.
 `rocm_conv` (`F5W_ROCM_CONV`) chooses who runs convolutions there: `native` (default; MIOpen off,
 torch's own GEMM path), `miopen` or `miopen-benchmark`. On an RX 9060 XT MIOpen spent seconds on every
-new tensor shape, so `native` made XTTS, Qwen and OmniVoice several times faster. The bootstrap also
+new tensor shape, so `native` made XTTS, Qwen and OmniVoice several times faster. With ROCm 7.14
+`miopen` can fail outright: on an RX 9070 XT XTTS then fell back to the CPU. The bootstrap also
 enables AMD's flash attention there (`TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`, which F5 and OmniVoice
 need for real-time speed; set the variable to `0` to turn it off). Neither has any effect outside
 native Windows ROCm.

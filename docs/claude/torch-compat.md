@@ -23,11 +23,20 @@ Aus `wrapper/src/CLAUDE.md` verschoben (2026-12-05, Budget). Betrifft vor allem 
   unpacked 4.1-4.4 GB, all five 6.7 GB.
 - **Workarounds on 2.12, read from AMD's wheels:** `torch.distributed` is back, so the `ReduceOp` stand-in is idle;
   `torchaudio.load` is still a torchcodec alias, so `audio_compat` and the coqui guard stay; torch still reads
-  `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL`. Whether `rocm_conv=native` and AOTriton are still faster is
-  unmeasured on 7.14: the test kit's `xtts+miopen` and `f5+noaotriton` runs answer it.
-- **Proven on hardware so far (2026-12-30):** only OmniVoice with this torch on one RX 9070 XT, by hand. Install path,
-  card choice next to an integrated GPU and the other engines wait for the tester runs (RX 9060 XT, RX 9070 XT
-  with a monitor on the integrated graphics); RX 7000 has no tester.
+  `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL`. Both defaults stay (tester run below): MIOpen fails for XTTS,
+  AOTriton makes no difference for F5 on gfx1201, gfx1200 is not measured yet.
+- **Proven on an RX 9070 XT (gfx1201) next to integrated AMD graphics (gfx1036), tester run 2026-12-30, Adrenalin
+  26.11.2:** all seven engines OK, GPU engines on `cuda`, MOSS and Pocket on the CPU by design; only the gfx1201
+  kernels installed. HIP lists both devices, the bootstrap logs the choice and stores `hip_device` "0". A monitor
+  was connected to the mainboard during the run (tester's word), the setup in which ROCm 7.2.1 crashes; the same
+  card model crashed with 0.0.4.2 (`0xC0000005`) the same morning.
+  - **Warm rtf:** XTTS 0.46-0.47, F5 0.18-0.35, Qwen 0.6B 0.43-0.51, Qwen 1.7B 0.48-0.61, OmniVoice 0.09-0.17,
+    MOSS 0.48-0.62, Pocket 0.91-0.99.
+  - **`xtts+miopen` fails:** MIOpen compiles its batch norm kernel at run time and hiprtc does not find the C++
+    header `type_traits`; the self-test fails and XTTS falls back to the CPU. Plain convolutions work, but the
+    first one takes 10-13 s (native 14-17 ms) and later ones are no faster than native.
+  - **`f5+noaotriton`:** rtf 0.18-0.38, same as the default.
+- **Still open:** RX 9060 XT on 7.14; RX 7000 has no tester.
 - **Proven on a Windows PC with an NVIDIA card and integrated AMD graphics (2026-12-30, forced `rocm_win`, `device`
   gfx1201):** update from 0.0.4.2 killed during and after the torch install, finished by the next start, nothing
   installed by the one after; exact 7.14.0 packages; XTTS falls back to the CPU, OmniVoice stops. ROCm 7.14
