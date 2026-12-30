@@ -831,6 +831,8 @@ def test_failing_replace_serves_the_full_pcm_and_warns_once(config, capsys, monk
     app, _ = _app(config, runs)
     with TestClient(app) as c:
         r1 = c.post("/tts", json=BODY)
+        # Until the failed write has reported back, the clip is served from memory.
+        c.portal.call(_flush, app.state.response_cache)
         r2 = c.post("/tts", json=BODY)
     assert r1.content == runs.clip(1) and r2.content == runs.clip(2)
     assert r2.headers["x-cache"] == MISS
