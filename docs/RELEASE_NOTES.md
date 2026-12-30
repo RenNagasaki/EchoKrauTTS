@@ -6,6 +6,10 @@ the release body (docs/claude/release-pipeline.md).
 
 ## Unreleased
 
+- **Lines that wait long before they play no longer stay silent.** The server closed the connection 5 seconds after a
+  line was generated; when the line played minutes later, its audio could be gone. The connection now stays open for
+  10 minutes. Lines that wait longer need the plugin update that loads the audio right away.
+
 ## 0.0.4.3
 
 - **AMD on Windows: no more crash with a monitor on the integrated graphics.** The wrapper moves from ROCm 7.2.1 to

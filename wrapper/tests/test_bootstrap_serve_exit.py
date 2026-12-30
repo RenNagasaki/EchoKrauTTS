@@ -92,3 +92,15 @@ def test_a_failed_model_download_names_its_exit_code(bootstrap, monkeypatch, tmp
     with pytest.raises(bootstrap.FatalError) as err:
         bootstrap.step_model(Config(tts_backend="xtts"))
     assert "0xC0000005" in err.value.message
+
+
+def test_both_start_paths_keep_an_unread_answer_open_for_ten_minutes(bootstrap, monkeypatch):
+    commands = []
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **k: commands.append(cmd) or 0)
+    bootstrap.step_serve(Config(tts_backend="f5"))
+    (cmd,) = commands
+    assert cmd[cmd.index("--timeout-keep-alive") + 1] == "600"
+
+    entrypoint = (WRAPPER_ROOT.parent / "docker" / "entrypoint.sh").read_text(encoding="utf-8")
+    serve = entrypoint.replace("\\\n", " ").split("-m uvicorn", 1)[1].splitlines()[0].split()
+    assert serve[serve.index("--timeout-keep-alive") + 1] == "600"

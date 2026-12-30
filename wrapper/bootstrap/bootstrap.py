@@ -1526,6 +1526,11 @@ class _StartOutcome:
             )
 
 
+# The plugin may read a finished answer minutes later; uvicorn's default of 5 s
+# closes the connection first and Windows then drops the unread audio.
+KEEP_ALIVE_SECONDS = 600
+
+
 def step_serve(config, backend: str = "") -> int:
     index, step = 6, "serve"
     ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.server_start", host=config.host, port=config.port))
@@ -1537,6 +1542,7 @@ def step_serve(config, backend: str = "") -> int:
         "src.server:create_app", "--factory",
         "--host", config.host, "--port", str(config.port),
         "--log-level", "warning",
+        "--timeout-keep-alive", str(KEEP_ALIVE_SECONDS),
     ]
     # Forward the server's stdout line-by-line (NOT a bare inherited fd: a child
     # writing to an inherited, block-buffered pipe swallowed the ``ready`` event

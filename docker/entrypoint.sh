@@ -48,7 +48,8 @@ case "${1:-serve}" in
         download_models
         log "starting server on ${HOST}:${PORT} (engine=${F5W_TTS_BACKEND}, version=${ECHOKRAUTTS_VERSION:-dev}, variant=${ECHOKRAUTTS_VARIANT:-?})"
         exec "$VENV_PYTHON" -m uvicorn src.server:create_app --factory \
-            --host "$HOST" --port "$PORT" --log-level "$LOG_LEVEL"
+            --host "$HOST" --port "$PORT" --log-level "$LOG_LEVEL" \
+            --timeout-keep-alive 600
         ;;
     download)
         # `docker compose run --rm echokrautts download` — pre-fill the volume
