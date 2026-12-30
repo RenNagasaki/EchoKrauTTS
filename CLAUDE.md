@@ -11,7 +11,7 @@ longer exists.)
 ## Build / Test
 - Tooling: `uv` (at `~/.local/bin/uv`) + system Python 3.12. No dotnet here.
 - **Unit tests** (mock torch/f5-tts, run anywhere): `wrapper/.venv-test` with `pytest pytest-asyncio
-  httpx fastapi numpy`, then `.venv-test/Scripts/python -m pytest -q` → **1374 passed, 4 skipped** (2026-12-30, auch auf macOS)
+  httpx fastapi numpy`, then `.venv-test/Scripts/python -m pytest -q` → **1376 passed, 4 skipped** (2026-12-30, auch auf macOS)
 - **Prüfkommando: `node .claude/verify.js`** (gitignored, maschinen-lokal) — ruft die Suite im
   `.venv-test` auf.
   (skip = symlink test, Windows privilege). Suite must stay green.

@@ -28,6 +28,16 @@ def _names(*names):
     return "echokrautts-gpu-names " + json.dumps(list(names)) + "\n"
 
 
+# Computing on an integrated GPU, ROCm 7.14.0 on Windows, 2026-12-30.
+HIP_ERROR = """Traceback (most recent call last):
+  File "<string>", line 8, in <module>
+torch.AcceleratorError: CUDA error: device kernel image is invalid
+Search for `hipErrorInvalidImage' in https://rocm.docs.amd.com/projects/HIP/en/latest/index.html for more information.
+For debugging consider passing AMD_SERIALIZE_KERNEL=3
+Device-side assertion tracking was not enabled by user.
+"""
+
+
 OK = (0, _names(CARD) + "echokrautts-gpu-ok\n")
 
 
@@ -177,6 +187,8 @@ def test_the_moss_downloads_hide_the_gpu_first(monkeypatch, capsys, module):
 @pytest.mark.parametrize("result, part", [
     ((None, ""), "no answer after 180 s"),
     ((1, "Traceback\nRuntimeError: No HIP GPUs are available\n"), "No HIP GPUs are available"),
+    ((1, _names(IGPU) + HIP_ERROR), "(ROCm): torch.AcceleratorError: CUDA error: device kernel image is invalid."),
+    ((1, "the runtime gave up\n"), "(ROCm): the runtime gave up."),
 ])
 def test_other_failures_name_the_error_and_not_the_monitor(bootstrap, monkeypatch, result, part):
     before = i18n.active()

@@ -28,6 +28,11 @@ Aus `wrapper/src/CLAUDE.md` verschoben (2026-12-05, Budget). Betrifft vor allem 
 - **Proven on hardware so far (2026-12-30):** only OmniVoice with this torch on one RX 9070 XT, by hand. Install path,
   card choice next to an integrated GPU and the other engines wait for the tester runs (RX 9060 XT, RX 9070 XT
   with a monitor on the integrated graphics); RX 7000 has no tester.
+- **Proven on a Windows PC with an NVIDIA card and integrated AMD graphics (2026-12-30, forced `rocm_win`, `device`
+  gfx1201):** update from 0.0.4.2 killed during and after the torch install, finished by the next start, nothing
+  installed by the one after; exact 7.14.0 packages; XTTS falls back to the CPU, OmniVoice stops. ROCm 7.14
+  really lists the integrated GPU (7.2.1 did not), and computing on it failed there with
+  `device kernel image is invalid` instead of a crash: gfx1201 kernels do not fit it.
 
 ## Shims
 - `src/audio_compat.py` — `ensure_native_audio_loading()`: replaces `torchaudio.load` with a

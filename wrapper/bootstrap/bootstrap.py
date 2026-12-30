@@ -927,6 +927,13 @@ def _try_gpu(config, det, py: str) -> tuple[int | None, str, str | None, str]:
     return (*_run_probe([py, "-c", _GPU_CHECK, names[chosen]], GPU_PROBE_TIMEOUT), None, str(chosen))
 
 
+def _error_line(output: str) -> str:
+    """The exception of a traceback; torch appends debugging hints below it."""
+    lines = output.strip().splitlines()
+    raised = [line for line in lines if re.match(r"[\w.]+(Error|Exception): ", line)]
+    return (raised or lines or [""])[-1]
+
+
 def _check_gpu(config, det, py: str, torch_version: str, group: str) -> bool:
     """Try the GPU in a throwaway process; True when the attempt was made.
 
@@ -955,7 +962,7 @@ def _check_gpu(config, det, py: str, torch_version: str, group: str) -> bool:
     elif crashed:
         error = f"exit code {_exit_code_text(code)}"
     else:
-        error = " | ".join(output.strip().splitlines()[-1:]) or f"exit code {_exit_code_text(code)}"
+        error = _error_line(output) or f"exit code {_exit_code_text(code)}"
     if spec.gpu_backends:
         key = "boot.gpu_probe_crashed" if crashed else "boot.gpu_probe_failed"
         raise FatalError(i18n.t(key, name=spec.name, error=error))
