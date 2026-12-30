@@ -6,6 +6,8 @@ the release body (docs/claude/release-pipeline.md).
 
 ## Unreleased
 
+## 0.0.4.2
+
 - **AMD on Windows: new installations work again.** Since 17 December every new installation on an AMD card
   stopped with `Invalid entry point name in [console_scripts]: "amdclang++"`: the newest version of the
   installer tool `uv` refuses AMD's ROCm packages. The wrapper now always uses a fixed, checksum-verified `uv`,
