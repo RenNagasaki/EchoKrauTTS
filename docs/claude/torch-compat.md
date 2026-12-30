@@ -36,7 +36,8 @@ Aus `wrapper/src/CLAUDE.md` verschoben (2026-12-05, Budget). Betrifft vor allem 
     header `type_traits`; the self-test fails and XTTS falls back to the CPU. Plain convolutions work, but the
     first one takes 10-13 s (native 14-17 ms) and later ones are no faster than native.
   - **`f5+noaotriton`:** rtf 0.18-0.38, same as the default.
-- **Still open:** RX 9060 XT on 7.14; RX 7000 has no tester.
+- **Untested, released that way in 0.0.4.3 (developer's decision 2026-12-30, no more testers):** RX 9060 XT (gfx1200) on
+  7.14 and the RX 7000 series; the release notes say so.
 - **Proven on a Windows PC with an NVIDIA card and integrated AMD graphics (2026-12-30, forced `rocm_win`, `device`
   gfx1201):** update from 0.0.4.2 killed during and after the torch install, finished by the next start, nothing
   installed by the one after; exact 7.14.0 packages; XTTS falls back to the CPU, OmniVoice stops. ROCm 7.14

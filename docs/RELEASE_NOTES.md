@@ -6,13 +6,18 @@ the release body (docs/claude/release-pipeline.md).
 
 ## Unreleased
 
+## 0.0.4.3
+
 - **AMD on Windows: no more crash with a monitor on the integrated graphics.** The wrapper moves from ROCm 7.2.1 to
   ROCm 7.14.0 (torch 2.12.0), picks your graphics card by name and hides the integrated GPU from it. Moving the
   monitor cable is no longer needed. `HIP_VISIBLE_DEVICES`, if you set it, still decides.
 - **AMD on Windows: one new download.** The first start of each installed engine after the update rebuilds its Python
   environment once: about 1.5 to 1.7 GB for ROCm and torch, plus the engine's packages. Models are kept.
-- **AMD on Windows: Radeon RX 7600 and RX 7700 now use the graphics card** (ROCm) instead of the CPU. The RX 7000
-  series is untested so far; if the card does not work, F5, XTTS and MOSS continue on the CPU with a warning.
+- **AMD on Windows: Radeon RX 7600 and RX 7700 now use the graphics card** (ROCm) instead of the CPU.
+- **AMD on Windows: what was tested.** All engines were tested on a Radeon RX 9070 XT with a monitor on the integrated
+  graphics. The RX 9060 XT and the RX 7000 series are untested with this version. If a card does not work, F5 and
+  XTTS continue on the CPU with a warning, Qwen and OmniVoice stop with the reason (MOSS and Pocket use the CPU
+  anyway). Please report it.
 - Own settings in `rocm_windows` from an older `config.json` (wheel URLs) are refused with an explanation.
 
 ## 0.0.4.2

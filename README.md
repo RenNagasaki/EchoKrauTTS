@@ -515,7 +515,7 @@ the active backend. Switching is a restart that installs the newly selected engi
 | `moss` | MOSS-TTS-Nano 0.1B (one multilingual model, 19 languages) | **not needed** — clones from the audio alone | code **and weights Apache-2.0** |
 | `pocket` | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, CPU, one model per language (24 layers: de/fr/it/es/pt, 6 layers: de/it/es/pt/en; **no Japanese**) | **not needed** — clones from the audio alone | code MIT, weights **CC-BY-4.0**, fetched from a mirror pinned to one commit (the official repo is gated) |
 | `qwen-0.6b` / `qwen-1.7b` | Qwen3-TTS Base via [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts) (CUDA graphs; 10 languages) | **needed** for in-context cloning (sidecar `.txt`, request, or Whisper); without one it falls back to speaker-embedding only | weights **Apache-2.0**; **GPU only** (NVIDIA; AMD/ROCm experimental), own venv `.venv-qwen` (transformers 5) |
-| `omnivoice` | [OmniVoice](https://github.com/k2-fsa/OmniVoice) by k2-fsa (diffusion; one multilingual model) | **needed, and it must match the reference clip exactly** (sidecar `.txt`, request, or Whisper); a request without one is refused with `422` | code Apache-2.0, weights **CC-BY-NC** (non-commercial), audio tokenizer under the Boson Higgs Audio 2 Community License; **GPU only** (NVIDIA; AMD/ROCm experimental, untested), own venv `.venv-omnivoice` |
+| `omnivoice` | [OmniVoice](https://github.com/k2-fsa/OmniVoice) by k2-fsa (diffusion; one multilingual model) | **needed, and it must match the reference clip exactly** (sidecar `.txt`, request, or Whisper); a request without one is refused with `422` | code Apache-2.0, weights **CC-BY-NC** (non-commercial), audio tokenizer under the Boson Higgs Audio 2 Community License; **GPU only** (NVIDIA; AMD on native Windows tested on an RX 9070 XT, ROCm on Linux untested), own venv `.venv-omnivoice` |
 
 **Which one should you pick?** `xtts` for the best voices on a machine that can spare the GPU,
 `f5` when you want the lowest total generation time and only need one language per process, and
@@ -570,7 +570,7 @@ once it is fully generated (see [OmniVoice specifics](#omnivoice-specifics)).
   transcript produces garbled speech. File samples get it from a sidecar `<clip>.txt`, the
   request's `ref_text`, or Whisper (`asr_for_missing_ref_text`); inline references always carry
   their `ref_text`. A request without any transcript is refused with `422`.
-- **GPU only** (NVIDIA; AMD/ROCm experimental and untested). About **4 GB VRAM** while speaking; the
+- **GPU only** (NVIDIA; AMD on native Windows tested on an RX 9070 XT, ROCm on Linux untested). About **4 GB VRAM** while speaking; the
   venv `.venv-omnivoice` takes about 6 GB and the model about 3.3 GB on disk.
 - The weights are **CC-BY-NC** (non-commercial), and the bundled audio tokenizer is under the
   Boson Higgs Audio 2 Community License — see [Licensing](#licensing).
