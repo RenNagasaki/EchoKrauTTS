@@ -16,8 +16,7 @@ import pytest
 from src.config import Config
 
 WRAPPER_ROOT = Path(__file__).resolve().parent.parent
-AMD_WHEEL = "https://amd.invalid/rocm_sdk_core-7.2.1.whl"
-AMD_TORCH = "https://amd.invalid/torch-2.9.1+rocm7.2.1.whl"
+AMD_TORCH = "torch[device-gfx1201]==2.12.0+rocm7.14.0"
 CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 AOTRITON = "TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL"
 
@@ -62,8 +61,8 @@ def bootstrap(monkeypatch, tmp_path):
 def _rocm_win(mod, index_url=CPU_INDEX):
     return mod.gpu_detect.Detection(
         backend="rocm_win", device="cuda", torch_index_url=index_url,
-        wheel_urls=[AMD_WHEEL], torch_wheel_urls=[AMD_TORCH],
-        python_version="3.12", torch_version="2.9.1", detail="t",
+        torch_packages=[AMD_TORCH], device_chips=["gfx1201"], gpu_name="AMD Radeon RX 9070 XT",
+        python_version="3.12", torch_version="2.12.0+rocm7.14.0", detail="t",
     )
 
 
@@ -98,7 +97,7 @@ def test_pocket_on_rocm_win_gets_a_cpu_venv_with_the_standard_cpu_torch(bootstra
     venv_call = next(c for c in bootstrap._calls if c[0] == "venv")
     assert venv_call[venv_call.index("--python") + 1] == config.python_version == "3.11"
     assert f"torch=={config.torch_version}" in _flat(bootstrap)
-    assert AMD_WHEEL not in _flat(bootstrap) and AMD_TORCH not in _flat(bootstrap)
+    assert AMD_TORCH not in _flat(bootstrap)
     assert all(str(bootstrap._root / ".venv-cpu") in c[c.index("--python") + 1]
                for c in bootstrap._calls if c[0] == "pip")
     assert bootstrap._verified == [("2.7.0", ["pocket"], "cpu")]

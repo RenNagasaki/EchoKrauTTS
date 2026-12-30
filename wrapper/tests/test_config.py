@@ -188,6 +188,12 @@ def test_omnivoice_steps_reason_accepts(value):
     assert omnivoice_steps_reason(Config(omnivoice_steps=value)) is None
 
 
+def test_shipped_rocm_windows_equals_the_built_in_default(tmp_path):
+    shipped = Path(__file__).resolve().parent.parent / "config.json"
+    built_in = load_config([], config_path=tmp_path / "missing.json", env={}).rocm_windows
+    assert load_config([], config_path=shipped, env={}).rocm_windows == built_in
+
+
 def test_rocm_conv_defaults_to_native_and_is_settable_by_env_and_cli(tmp_path):
     missing = tmp_path / "none.json"
     assert load_config([], config_path=missing, env={}).rocm_conv == "native"

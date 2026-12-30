@@ -1,5 +1,6 @@
 """The GPU check on rocm_win: a HIP runtime that kills its process must not take
-the installation with it (ROCm 7.2.1 with a display on the integrated graphics)."""
+the installation with it, and nothing may compute on an integrated GPU
+(ROCm/TheRock#9992)."""
 
 from __future__ import annotations
 
@@ -18,7 +19,16 @@ from src.config import Config
 WRAPPER_ROOT = Path(__file__).resolve().parent.parent
 HIDE = "ECHOKRAUTTS_HIDE_GPU"
 CRASH = 0xC0000005
-OK = (0, "echokrautts-gpu-ok AMD Radeon RX 9070 XT\n")
+CARD = "AMD Radeon RX 9070 XT"
+IGPU = "AMD Radeon(TM) Graphics"
+TORCH = "2.12.0+rocm7.14.0"
+
+
+def _names(*names):
+    return "echokrautts-gpu-names " + json.dumps(list(names)) + "\n"
+
+
+OK = (0, _names(CARD) + "echokrautts-gpu-ok\n")
 
 
 class _Proc:
@@ -36,10 +46,14 @@ def bootstrap(monkeypatch, tmp_path):
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     mod.events, mod.logs = [], []
-    mod.torch_version = "2.9.1"
+    mod.torch_version = TORCH
     # Set, then deleted: monkeypatch restores the variable step_deps may set.
     monkeypatch.setenv(HIDE, "x")
     monkeypatch.delenv(HIDE)
+    for var in mod.GPU_VISIBLE_VARS:
+        monkeypatch.setenv(var, "x")
+        monkeypatch.delenv(var)
+    monkeypatch.setattr(mod, "_device_packages_problem", lambda *a: "")
     monkeypatch.setattr(mod, "STATE_DIR", tmp_path / ".state")
     monkeypatch.setattr(mod, "VENV_DIR", tmp_path / ".venv")
     monkeypatch.setattr(mod, "WRAPPER_ROOT", tmp_path)
@@ -67,7 +81,9 @@ def _probe_gives(bootstrap, monkeypatch, result):
 def _detection(bootstrap, backend="rocm_win"):
     return bootstrap.gpu_detect.Detection(
         backend=backend, device="cuda", torch_index_url="https://example.invalid/x",
-        torch_version="2.9.1", python_version="3.12",
+        torch_version=TORCH, python_version="3.12",
+        torch_packages=[f"torch[device-gfx1201]=={TORCH}"] if backend == "rocm_win" else [],
+        device_chips=["gfx1201"], gpu_name=CARD,
     )
 
 
@@ -75,7 +91,7 @@ def _existing_venv(bootstrap, group, *markers):
     python = bootstrap._venv_python(group)
     python.parent.mkdir(parents=True)
     python.write_text("", encoding="utf-8")
-    for name in markers:
+    for name in (*markers, f"torch-{group}"):
         bootstrap._mark_done(name)
 
 
@@ -92,12 +108,12 @@ def test_a_crash_stops_a_gpu_engine_before_it_is_checked(bootstrap, monkeypatch,
     assert "0xC0000005" in err.value.message
     assert bootstrap.events[-1] == "probe"
     assert "verify" not in bootstrap.events
-    assert _markers(bootstrap) == []
+    assert _markers(bootstrap) == [f"torch-{'qwen' if engine.startswith('qwen') else engine}.done"]
 
 
 def test_an_installed_gpu_engine_is_stopped_before_its_import_check(bootstrap, monkeypatch):
     _existing_venv(bootstrap, "omnivoice", "deps-omnivoice", "engine-omnivoice")
-    _probe_gives(bootstrap, monkeypatch, (CRASH, ""))
+    _probe_gives(bootstrap, monkeypatch, (CRASH, _names(CARD)))
     with pytest.raises(bootstrap.FatalError):
         bootstrap.step_deps(Config(tts_backend="omnivoice"), _detection(bootstrap))
     assert bootstrap.events == ["probe"]
@@ -183,7 +199,8 @@ def test_a_working_gpu_changes_nothing(bootstrap, monkeypatch):
     assert config.gpu_backend == "auto"
     assert HIDE not in bootstrap.os.environ
     assert bootstrap.events.count("probe") == 1
-    assert _markers(bootstrap) == ["deps-classic.done", "engine-xtts.done"]
+    assert _markers(bootstrap) == ["deps-classic.done", "engine-xtts.done", "torch-classic.done"]
+    assert "HIP_VISIBLE_DEVICES" not in bootstrap.os.environ
 
 
 def test_an_existing_venv_is_probed_once_and_before_its_engines(bootstrap, monkeypatch):
@@ -196,12 +213,12 @@ def test_an_existing_venv_is_probed_once_and_before_its_engines(bootstrap, monke
 
 def test_a_wrong_torch_is_rebuilt_and_only_then_probed(bootstrap, monkeypatch):
     _existing_venv(bootstrap, "classic", "deps-classic", "engine-xtts")
-    bootstrap.torch_version = "2.12.1"
+    bootstrap.torch_version = "2.9.1+rocm7.2.1"
     monkeypatch.setattr(bootstrap, "_foundation_problem", lambda *a: "torch verification failed")
 
     def run_uv(args, *_):
         bootstrap.events.append(args[0])
-        bootstrap.torch_version = "2.9.1"
+        bootstrap.torch_version = TORCH
 
     monkeypatch.setattr(bootstrap, "_run_uv", run_uv)
     _probe_gives(bootstrap, monkeypatch, OK)
@@ -215,6 +232,207 @@ def test_no_probe_where_no_rocm_win_engine_runs(bootstrap, monkeypatch, engine, 
     _probe_gives(bootstrap, monkeypatch, (CRASH, ""))
     bootstrap.step_deps(Config(tts_backend=engine, language="de"), _detection(bootstrap, backend))
     assert "probe" not in bootstrap.events
+    assert [var for var in bootstrap.GPU_VISIBLE_VARS if var in bootstrap.os.environ] == []
+
+
+# ------------------------------------------------------- choosing the device
+class _Hip:
+    """What ROCm would show: device names by index, and how the processes end."""
+
+    def __init__(self, bootstrap, monkeypatch, names, listing_crashes=False, crashing=()):
+        self.mod, self.names, self.listing_crashes, self.crashing = bootstrap, names, listing_crashes, crashing
+        self.runs, self.timeouts, self.listing_code = [], [], CRASH
+        monkeypatch.setattr(bootstrap, "_run_probe", self.run)
+
+    def run(self, cmd, timeout, env=None):
+        visible = (env or self.mod.os.environ).get("HIP_VISIBLE_DEVICES")
+        script = "check" if cmd[2] == self.mod._GPU_CHECK else "list"
+        self.runs.append((script, visible))
+        self.timeouts.append(timeout)
+        assert script == "list" or visible is not None or len(self.names) == 1
+        if script == "check":
+            name = self.names[int(visible)]
+            return (0, self.mod._GPU_PROBE_OK) if cmd[3] in ("", name) and name != IGPU else (CRASH, "")
+        if visible is None:
+            if self.listing_crashes:
+                return self.listing_code, ""
+            computes = len(self.names) == 1 and self.mod.re.search(cmd[3], self.names[0])
+            return 0, _names(*self.names) + (self.mod._GPU_PROBE_OK if computes else "")
+        number = int(visible)
+        if number in self.crashing:
+            return CRASH, ""
+        return (0, _names(self.names[number])) if number < len(self.names) else (1, _names() + "RuntimeError: No HIP GPUs")
+
+
+def _start(bootstrap, engine="omnivoice", **config):
+    config = Config(tts_backend=engine, **config)
+    bootstrap.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    cache = bootstrap.install_state.detection_path(bootstrap.STATE_DIR)
+    cache.write_text(json.dumps({"backend": "rocm_win"}), encoding="utf-8")
+    bootstrap.step_deps(config, _detection(bootstrap))
+    return config, json.loads(cache.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("names, chosen", [
+    ([CARD, IGPU], "0"),
+    ([IGPU, CARD], "1"),
+    (["AMD Radeon RX 7600", CARD], "1"),
+    ([IGPU, "amd  radeon rx 9070 xt"], "1"),
+    ([IGPU, "AMD Radeon RX 9070"], "1"),
+])
+def test_only_the_card_is_visible_to_the_check_the_download_and_the_server(bootstrap, monkeypatch, names, chosen):
+    hip = _Hip(bootstrap, monkeypatch, names)
+    config, detection = _start(bootstrap)
+
+    assert hip.runs == [("list", None), ("check", chosen)]
+    assert detection == {"backend": "rocm_win", "hip_device": chosen, "device_chips": ["gfx1201"]}
+    assert ("boot.gpu_selected", "info") in bootstrap.logs
+    seen = []
+    monkeypatch.setattr(bootstrap, "_popen_forward", lambda cmd, env, **_k: seen.append(env["HIP_VISIBLE_DEVICES"]) or 0)
+    bootstrap.step_model(config, "rocm_win")
+    bootstrap.step_serve(config, "rocm_win")
+    assert seen == [chosen, chosen]
+
+
+@pytest.mark.parametrize("names, crashing, runs, chosen", [
+    ([CARD, IGPU], (1,), ["0", "1", "2"], "0"),
+    ([IGPU, CARD], (0,), ["0", "1", "2"], "1"),
+])
+@pytest.mark.parametrize("listing_code", [CRASH, None])
+def test_a_dead_listing_still_finds_the_card(bootstrap, monkeypatch, names, crashing, runs, chosen, listing_code):
+    hip = _Hip(bootstrap, monkeypatch, names, listing_crashes=True, crashing=crashing)
+    hip.listing_code = listing_code
+    _, detection = _start(bootstrap)
+    assert hip.runs == [("list", None), *(("list", n) for n in runs), ("check", chosen)]
+    assert hip.timeouts == [180.0, 30.0, 30.0, 30.0, 180.0]
+    assert detection["hip_device"] == chosen
+
+
+def test_a_crash_while_listing_without_any_card_is_reported_as_the_crash(bootstrap, monkeypatch):
+    _Hip(bootstrap, monkeypatch, [IGPU], listing_crashes=True, crashing=(0,))
+    with pytest.raises(bootstrap.FatalError) as err:
+        _start(bootstrap)
+    assert err.value.message.key == "boot.gpu_probe_crashed"
+    assert "HIP_VISIBLE_DEVICES" not in bootstrap.os.environ
+
+
+@pytest.mark.parametrize("names", [[IGPU], [IGPU, "AMD Radeon RX 6800 XT"]])
+def test_without_a_supported_card_nothing_computes(bootstrap, monkeypatch, names):
+    hip = _Hip(bootstrap, monkeypatch, names)
+    with pytest.raises(bootstrap.FatalError) as err:
+        _start(bootstrap)
+    assert err.value.message.key == "boot.gpu_probe_failed"
+    assert ", ".join(names) in err.value.message
+    assert hip.runs == [("list", None)]
+
+    config, detection = _start(bootstrap, "xtts")
+    assert config.gpu_backend == "cpu"
+    assert detection["hip_device"] is None
+
+
+def test_a_card_of_the_installed_chip_beats_another_supported_card(bootstrap, monkeypatch):
+    hip = _Hip(bootstrap, monkeypatch, ["AMD Radeon RX 7900 XTX", "AMD Radeon RX 9070"])
+    _start(bootstrap)
+    assert hip.runs[-1] == ("check", "1")
+
+
+def test_a_chip_set_by_hand_chooses_between_two_cards(bootstrap, monkeypatch):
+    hip = _Hip(bootstrap, monkeypatch, ["AMD Radeon RX 7900 XTX", CARD])
+    monkeypatch.setattr(bootstrap.gpu_detect, "_gpu_names", lambda: hip.names)
+    config = Config(tts_backend="omnivoice")
+    config.rocm_windows = dict(config.rocm_windows, device="gfx1201")
+    det = bootstrap.gpu_detect._rocm_windows_detection(config, "AMD Radeon RX 7900 XTX")
+    bootstrap.step_deps(config, det)
+    assert hip.runs[-1] == ("check", "1")
+
+
+def test_a_forced_backend_tries_a_single_unlisted_card(bootstrap, monkeypatch):
+    hip = _Hip(bootstrap, monkeypatch, ["AMD Radeon RX 6800 XT"])
+    _, detection = _start(bootstrap, gpu_backend="rocm_win")
+    assert hip.runs == [("list", None)]
+    assert detection["hip_device"] == "0"
+
+
+@pytest.mark.parametrize("var", ["HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"])
+def test_a_choice_of_the_user_is_kept(bootstrap, monkeypatch, var):
+    monkeypatch.setenv(var, "1")
+    calls = []
+    monkeypatch.setattr(bootstrap, "_run_probe", lambda cmd, *a: calls.append(cmd[2:]) or (0, bootstrap._GPU_PROBE_OK))
+    _, detection = _start(bootstrap)
+    assert calls == [[bootstrap._GPU_CHECK, ""]]
+    assert bootstrap.os.environ[var] == "1"
+    assert ("boot.gpu_visible_by_user", "info") in bootstrap.logs
+    assert detection["hip_device"] == "1"
+
+
+def test_the_choice_survives_a_rebuild_after_the_check(bootstrap, monkeypatch):
+    _existing_venv(bootstrap, "omnivoice", "deps-omnivoice", "engine-omnivoice")
+    monkeypatch.setattr(bootstrap, "_foundation_problem", lambda *a: "transformers verification failed")
+    hip = _Hip(bootstrap, monkeypatch, [IGPU, CARD])
+    _start(bootstrap)
+    assert "venv" in bootstrap.events
+    assert hip.runs == [("list", None), ("check", "1")]
+    assert bootstrap.os.environ["HIP_VISIBLE_DEVICES"] == "1"
+
+
+FAKE_TORCH = """
+import json, os
+DEVICES = json.loads(os.environ["FAKE_DEVICES"])
+if os.environ.get("HIP_VISIBLE_DEVICES"):
+    DEVICES = DEVICES[int(os.environ["HIP_VISIBLE_DEVICES"]):][:1]
+class cuda:
+    device_count = staticmethod(lambda: len(DEVICES))
+    @staticmethod
+    def get_device_name(i):
+        if i >= len(DEVICES):
+            raise RuntimeError("No HIP GPUs are available")
+        return DEVICES[i]
+class _T(float):
+    __add__ = lambda self, other: _T(float(self) + other)
+    item = lambda self: float(self)
+def ones(n, device):
+    print("COMPUTED on", DEVICES[0])
+    return _T(1.0)
+"""
+
+
+def _real_run(bootstrap, monkeypatch, tmp_path, devices, script, arg, visible=""):
+    (tmp_path / "torch.py").write_text(FAKE_TORCH, encoding="utf-8")
+    monkeypatch.setattr(bootstrap.procutil, "IS_WINDOWS", sys.platform == "win32")
+    env = {**bootstrap.os.environ, "PYTHONPATH": str(tmp_path), "FAKE_DEVICES": json.dumps(devices)}
+    if visible:
+        env["HIP_VISIBLE_DEVICES"] = visible
+    return bootstrap._run_probe([sys.executable, "-c", script, arg], 60.0, env)
+
+
+@pytest.mark.parametrize("devices, supported, computes", [
+    ([CARD], "RX 9", True),
+    ([IGPU], "RX 9", False),
+    ([IGPU], "", True),
+    ([CARD, IGPU], "RX 9", False),
+    ([CARD, IGPU], "", False),
+])
+def test_the_listing_script_computes_only_on_a_single_allowed_device(
+    bootstrap, monkeypatch, tmp_path, devices, supported, computes
+):
+    code, output = _real_run(bootstrap, monkeypatch, tmp_path, devices, bootstrap._GPU_LIST, supported)
+    assert code == 0
+    assert bootstrap._device_names(output) == devices
+    assert ("COMPUTED" in output, bootstrap._GPU_PROBE_OK in output) == (computes, computes)
+
+
+def test_the_listing_script_reports_an_empty_system_with_torchs_own_error(bootstrap, monkeypatch, tmp_path):
+    code, output = _real_run(bootstrap, monkeypatch, tmp_path, [], bootstrap._GPU_LIST, "")
+    assert code == 1
+    assert bootstrap._device_names(output) == []
+    assert output.strip().endswith("No HIP GPUs are available")
+
+
+@pytest.mark.parametrize("visible, right", [("1", True), ("0", False)])
+def test_the_check_script_computes_only_on_the_expected_device(bootstrap, monkeypatch, tmp_path, visible, right):
+    code, output = _real_run(bootstrap, monkeypatch, tmp_path, [IGPU, CARD], bootstrap._GPU_CHECK, CARD, visible)
+    assert (code == 0, f"COMPUTED on {CARD}" in output) == (right, right)
+    assert f"COMPUTED on {IGPU}" not in output
 
 
 def test_an_inherited_hide_variable_does_not_survive_the_start(bootstrap, monkeypatch):

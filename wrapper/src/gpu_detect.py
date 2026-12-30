@@ -15,7 +15,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from . import procutil
+from . import i18n, procutil
 from .config import Config
 
 # Backend key → torch wheel index URL. Verify against pytorch.org when bumping.
@@ -36,6 +36,10 @@ TORCH_INDEX = {
 DML_TORCH_VERSION = "2.4.1"
 DML_TORCHAUDIO_VERSION = "2.4.1"
 
+_ROCM_WINDOWS_REQUIRED = ("index_url", "torch_version", "torchaudio_version", "torchvision_version")
+ROCM_WIN_CHIPS = ("gfx1100", "gfx1101", "gfx1102", "gfx1200", "gfx1201")
+"""The chips the wrapper installs AMD's kernel packages for on Windows."""
+
 
 @dataclass
 class Detection:
@@ -46,12 +50,13 @@ class Detection:
     max_workers_hint: int = 1
     free_vram_gb: float | None = None
     detail: str = ""
-    # Set only by backends that install from individual wheel URLs instead of a
-    # pip index — currently just native-Windows ROCm, where AMD publishes no
-    # index. ``python_version`` overrides the configured interpreter for the
-    # venv, because those wheels are built for exactly one Python.
-    wheel_urls: list[str] = field(default_factory=list)
-    torch_wheel_urls: list[str] = field(default_factory=list)
+    # Native-Windows ROCm only: the exact torch requirements (with the chip's
+    # extra), the chips whose kernels they bring, and the card they were chosen
+    # for ("" when no supported card was seen). ``python_version`` overrides the
+    # configured interpreter for the venv.
+    torch_packages: list[str] = field(default_factory=list)
+    device_chips: list[str] = field(default_factory=list)
+    gpu_name: str = ""
     python_version: str | None = None
     torch_version: str | None = None
     torchaudio_version: str | None = None
@@ -126,7 +131,7 @@ def rocm_windows_candidate(config: Config) -> str | None:
     """Return the GPU name if native-Windows ROCm applies to this machine.
 
     AMD supports ROCm on Windows for a subset of its cards (Radeon 9000 series
-    and select 7000), so the adapter name is matched against
+    and most of the 7000 series), so the adapter name is matched against
     ``config.rocm_windows["gpu_pattern"]``. Matching by name is a heuristic —
     but the alternative, installing a multi-GB ROCm stack on every AMD machine
     and finding out at first inference, is worse. A card that does not match
@@ -134,7 +139,7 @@ def rocm_windows_candidate(config: Config) -> str | None:
     """
     settings = config.rocm_windows or {}
     pattern = settings.get("gpu_pattern")
-    if not pattern or not settings.get("torch_wheels"):
+    if not pattern:
         return None
     for name in _gpu_names():
         if re.search(pattern, name, re.IGNORECASE):
@@ -142,20 +147,47 @@ def rocm_windows_candidate(config: Config) -> str | None:
     return None
 
 
+def rocm_chip(config: Config, gpu_name: str) -> str | None:
+    """The chip (``gfx1201``) of a card name, None when ``devices`` does not know it."""
+    for pattern, chip in (config.rocm_windows or {}).get("devices") or []:
+        if re.search(pattern, gpu_name, re.IGNORECASE):
+            return chip
+    return None
+
+
+def _check_rocm_windows(settings: dict) -> None:
+    """Refuse a ``rocm_windows`` that cannot be installed; falling back would hide it."""
+    for field_name in _ROCM_WINDOWS_REQUIRED:
+        if not settings.get(field_name):
+            raise ValueError(i18n.t("config.rocm_windows_incomplete", field=field_name))
+    device = settings.get("device") or ""
+    if device and device not in ROCM_WIN_CHIPS:
+        raise ValueError(i18n.t("config.rocm_windows_device", value=device, chips=", ".join(ROCM_WIN_CHIPS)))
+
+
 def _rocm_windows_detection(config: Config, gpu_name: str) -> Detection:
-    settings = config.rocm_windows
+    """``gpu_name`` is empty when the backend was forced without a supported card."""
+    settings = config.rocm_windows or {}
+    _check_rocm_windows(settings)
+    chip = settings.get("device") or (rocm_chip(config, gpu_name) if gpu_name else None)
+    chips = [chip] if chip else list(ROCM_WIN_CHIPS)
+    extras = ",".join(f"device-{c}" for c in chips)
     return Detection(
         backend="rocm_win",
         # HIP presents itself as CUDA, on Windows as much as on Linux.
         device="cuda",
-        # Nothing to point an index at — AMD ships individual wheels. The URL is
-        # kept only so the field is never empty for callers that log it.
-        torch_index_url=TORCH_INDEX["cpu"],
-        wheel_urls=list(settings.get("wheels", [])),
-        torch_wheel_urls=list(settings.get("torch_wheels", [])),
+        torch_index_url=settings["index_url"],
+        torch_packages=[
+            f"torch[{extras}]=={settings['torch_version']}",
+            f"torchaudio=={settings['torchaudio_version']}",
+            f"torchvision[{extras}]=={settings['torchvision_version']}",
+        ],
+        device_chips=chips,
+        gpu_name=gpu_name,
         python_version=settings.get("python"),
-        torch_version=settings.get("torch_version"),
-        detail=f"AMD on Windows → ROCm ({gpu_name})",
+        torch_version=settings["torch_version"],
+        torchaudio_version=settings["torchaudio_version"],
+        detail=f"AMD on Windows → ROCm ({gpu_name or 'forced'}, {', '.join(chips)})",
     )
 
 
@@ -268,7 +300,7 @@ FORCED_BACKENDS = {
     "cuda": ("cuda", "cu128", []),
     "rocm": ("cuda", "rocm", []),
     # rocm_win is handled separately in detect_backend: its install comes from
-    # config (wheel URLs, Python version), not from this table.
+    # config (index, versions, Python), not from this table.
     "rocm_win": ("cuda", "cpu", []),
     "dml": ("dml", "dml", ["torch-directml"]),
     "xpu": ("xpu", "xpu", ["intel-extension-for-pytorch"]),
@@ -317,7 +349,7 @@ def detect_backend(config: Config) -> Detection:
                 f"'auto', {', '.join(sorted(FORCED_BACKENDS))}"
             )
         det = (
-            _rocm_windows_detection(config, "forced")
+            _rocm_windows_detection(config, rocm_windows_candidate(config) or "")
             if forced == "rocm_win"
             else _forced_detection(forced)
         )

@@ -73,12 +73,15 @@ Aus der Root-`CLAUDE.md` verschoben (2026-11-13). `tools/pocket-mirror.py`: sieh
   der Varianten nichts verfälscht. Drei warme Anfragen, die dritte wiederholt die zweite (eingeschwungen
   vs. neue Shapes). `bench-<venv>.txt` einmal je venv zwischen zwei Engines (`windows-test-env.py
   --bench`: torch-Config, CPU-Matmul/Conv mit 4 Threads, GPU-Conv bei wechselnden Längen mit MIOpen an/aus).
+  Only venvs whose engine ran in this run, and on rocm_win only on the device the bootstrap chose for it
+  (`detection.json` `hip_device`, `-1` when none): computing on an integrated GPU kills the process.
+  The package report stays unmasked, it only lists the devices.
   Seit den neuen rocm_win-Standards (native + aotriton) holen `miopen` und `noaotriton`
   (`TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=0`) das alte Verhalten zurück; `windows-test.ps1` prüft auf
   rocm_win `/health.rocm_aotriton` (= Wert aus `-EnvVars`, sonst `1`). `AMD-Test.bat` fährt den
   Bestätigungslauf `xtts,f5,moss,pocket,qwen-0.6b,qwen-1.7b,omnivoice,xtts+miopen,f5+noaotriton`
   (davor: die Variantenmatrix, Ergebnis in docs/claude/torch-compat.md › Tempo auf rocm_win);
-  der Tester entpackt über den alten Ordner, die venvs bleiben. `windows-test.ps1` trägt ein UTF-8-BOM,
+  der Tester entpackt über den alten Ordner, die Modelle bleiben, die venvs baut der Wechsel auf ROCm 7.14 einmal neu. `windows-test.ps1` trägt ein UTF-8-BOM,
   sonst liest PS 5.1 die Umlaute der Testsätze als ANSI.
 - **Eigener AMD-Rechner per ssh:** `tools/windows-test.sh --amd`, derselbe Ablauf auf einem **AMD-Windows-Rechner** (natives ROCm, `rocm_win`): Host `$AMD_PC`
   (Standard `amd-pc`), WoL über `AMD_PC_MAC`, Ordner `REMOTE_TEST_DIR` (Standard `C:/EchokrauttsTest`).
@@ -86,7 +89,7 @@ Aus der Root-`CLAUDE.md` verschoben (2026-11-13). `tools/pocket-mirror.py`: sieh
   qwen-0.6b qwen-1.7b omnivoice`, je Gruppe eine eigene venv).
 - GPU-Engines müssen `/health` `device=cuda` melden (HIP meldet sich als cuda) — ein stiller Rückfall
   auf die CPU (`engine.device_fallback`) wird so zum FAIL. MOSS und Pocket laufen absichtlich auf der CPU.
-- **Voraussetzungen auf dem AMD-Rechner:** Radeon RX 7000/9000 (AMDs Windows-PyTorch-Liste), aktueller
+- **Voraussetzungen auf dem AMD-Rechner:** Radeon RX 7600-7900 oder RX 9000 (AMDs Windows-PyTorch-Liste), aktueller
   Adrenalin-Treiber, OpenSSH-Server mit Schlüssel und PowerShell als Standard-Shell (wie beim Gaming-PC,
   `private/streaming-pc` `steps/20-openssh.ps1`), ssh-Alias auf dem Mac. Platz: alle venv-Gruppen (auf rocm_win vier: dazu `.venv-cpu` für Pocket)
   mit ROCm-torch plus Modelle — grob geschätzt 60 GB, nicht gemessen.

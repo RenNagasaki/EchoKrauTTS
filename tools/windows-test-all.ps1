@@ -84,6 +84,33 @@ function Write-SystemInfo {
     $lines | Set-Content -Encoding UTF8 (Join-Path $out "system.txt")
 }
 
+$benched = @{}   # venv -> its bench device, read right after the engine: the next one rewrites detection.json
+$unfinished = @{}
+function Get-VenvName($backend) {
+    if ($backend -like "qwen-*") { return ".venv-qwen" }
+    if ($backend -like "omnivoice*") { return ".venv-omnivoice" }
+    if ($backend -like "pocket*" -and (Test-Path (Join-Path $wrapper ".venv-cpu"))) { return ".venv-cpu" }
+    return ".venv"
+}
+
+function Get-BenchDevice {
+    # Computing on an integrated GPU crashes ROCm, so the bench sees what the bootstrap chose
+    # (detection.json hip_device; none on rocm_win = no usable card, so no GPU at all).
+    $detFile = Join-Path $wrapper ".state\detection.json"
+    if (-not (Test-Path $detFile)) { return $null }
+    $det = Get-Content $detFile -Raw | ConvertFrom-Json
+    if ($det.backend -ne "rocm_win") { return $null }
+    if ($null -eq $det.hip_device) { return "-1" }
+    return "$($det.hip_device)"
+}
+
+function Invoke-Bench($py, $device) {
+    $before = $env:HIP_VISIBLE_DEVICES
+    if ($null -ne $device) { $env:HIP_VISIBLE_DEVICES = $device }
+    try { & $py -I $envProbe --bench 2>&1 | ForEach-Object { "$_" } }
+    finally { $env:HIP_VISIBLE_DEVICES = $before }
+}
+
 function Write-Packages {
     # Warnings a broken torch prints to stderr must land in the report, not stop the run (PS 5.1
     # turns redirected native stderr into errors).
@@ -95,14 +122,15 @@ function Write-Packages {
             $name = $_.Name.TrimStart('.')
             $report = & $py -I $envProbe 2>&1 | ForEach-Object { "$_" }
             $report | Set-Content -Encoding UTF8 (Join-Path $out "packages-$name.txt")
-            # Once per venv; it uses the GPU, so it runs between engines, never next to a server.
+            # Once per venv and only after one of its engines ran: in a re-used folder an older venv
+            # is rebuilt by its first engine. It uses the GPU, so never next to a server.
             $benchFile = Join-Path $out "bench-$name.txt"
-            if (Test-Path $benchFile) { return }
+            if ((Test-Path $benchFile) -or -not $benched.ContainsKey($_.Name)) { return }
             $benchCache = Join-Path $root ".windows-test-cache\miopen\bench-$name"
             if (Test-Path $benchCache) { Remove-Item $benchCache -Recurse -Force }
             $env:MIOPEN_USER_DB_PATH     = Join-Path $benchCache "db"
             $env:MIOPEN_CUSTOM_CACHE_DIR = Join-Path $benchCache "cache"
-            $bench = & $py -I $envProbe --bench 2>&1 | ForEach-Object { "$_" }
+            $bench = Invoke-Bench $py $benched[$_.Name]
             Remove-Item env:MIOPEN_USER_DB_PATH, env:MIOPEN_CUSTOM_CACHE_DIR -ErrorAction SilentlyContinue
             $bench | Set-Content -Encoding UTF8 $benchFile
         }
@@ -154,7 +182,16 @@ foreach ($e in $Engines) {
     # A separate process: windows-test.ps1 ends with exit, which would end this runner too.
     # Out-Host routes its output through this host, so the transcript records it.
     & powershell.exe @testArgs | Out-Host
-    if ($LASTEXITCODE -eq 0) { Write-Host "==> ${e}: OK" } else { Write-Host "==> ${e}: FAILED" -ForegroundColor Red }
+    $engineOk = $LASTEXITCODE -eq 0
+    $venvName = Get-VenvName $backend
+    # A failed engine may have left the venv half installed: bench it again after the next one.
+    if ($unfinished.ContainsKey($venvName)) {
+        Remove-Item (Join-Path $out "bench-$($venvName.TrimStart('.')).txt") -ErrorAction SilentlyContinue
+        $unfinished.Remove($venvName)
+    }
+    if (-not $engineOk) { $unfinished[$venvName] = $true }
+    $benched[$venvName] = Get-BenchDevice
+    if ($engineOk) { Write-Host "==> ${e}: OK" } else { Write-Host "==> ${e}: FAILED" -ForegroundColor Red }
     if ($Pack) { Update-ResultZip }
 }
 

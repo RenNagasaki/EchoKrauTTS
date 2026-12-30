@@ -13,6 +13,7 @@ steady state, because that is where a per-shape MIOpen search shows up.
 from __future__ import annotations
 
 import importlib.metadata
+import os
 import platform
 import sys
 import time
@@ -28,6 +29,7 @@ def torch_report() -> list[str]:
         f"torch.version.hip: {getattr(torch.version, 'hip', None)}",
         f"torch.version.cuda: {torch.version.cuda}",
         f"torch.distributed available: {torch.distributed.is_available()}",
+        f"HIP_VISIBLE_DEVICES: {os.environ.get('HIP_VISIBLE_DEVICES')}",
     ]
     try:
         available = torch.cuda.is_available()

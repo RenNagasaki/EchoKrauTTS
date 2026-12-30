@@ -95,17 +95,8 @@ HTTP-Schicht `docs/claude/http-api.md`, Engines `docs/claude/engines.md`, MOSS `
   just looks like the wrapper being slow. Forced detections carry no `free_vram_gb` (that probe is
   what the caller opted out of), so the worker hint falls to its conservative default; set
   `max_workers` if you want more. `torch_index_override` still applies on the forced path.
-  **Native-Windows ROCm (`rocm_win`, added 2026-08-07):** `_detect_amd(config)` matches the Windows
-  display-adapter NAME against `config.rocm_windows["gpu_pattern"]` (AMD supports only Radeon 9000 +
-  select 7000); a match yields a Detection carrying `wheel_urls` / `torch_wheel_urls` /
-  `python_version` / `torch_version` from config, a non-match keeps the old DirectML→CPU path.
-  Name-matching is a heuristic, chosen because the alternative — installing a multi-GB ROCm stack on
-  every AMD machine and finding out at first inference — is worse; the engine compensates by
-  treating `rocm_win` as **fragile** (worker build wrapped in try/except AND self-tested, rebuild on
-  CPU with a warning, never a dead server). All four URL/version fields live in `config.json` under
-  `rocm_windows`, so an AMD release bump is a data edit. All seven URLs verified 200 on 2026-08-07.
-  AMDs torch 2.9.1 ist ohne `torch.distributed` gebaut, und coqui sperrt ab torch 2.9 den Import ohne
-  torchcodec: beides fängt `src/torch_compat.py` ab (`docs/claude/torch-compat.md`).
+  **Native-Windows ROCm (`rocm_win`):** card name -> chip -> packages from AMD's index, all data in
+  `config.rocm_windows`; card choice next to an integrated GPU: `docs/claude/torch-compat.md`.
 - **Worker pool sizing (`max_workers`, default changed to 1 on 2026-08-09).** A worker is one loaded
   model instance on the device; `stream()` takes exactly one out of `_free` for the whole request, so
   extra workers buy **concurrency, not speed** — and each costs a full copy of the weights in VRAM.

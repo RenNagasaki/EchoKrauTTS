@@ -11,7 +11,7 @@ longer exists.)
 ## Build / Test
 - Tooling: `uv` (at `~/.local/bin/uv`) + system Python 3.12. No dotnet here.
 - **Unit tests** (mock torch/f5-tts, run anywhere): `wrapper/.venv-test` with `pytest pytest-asyncio
-  httpx fastapi numpy`, then `.venv-test/Scripts/python -m pytest -q` → **1280 passed, 4 skipped** (2026-12-30, auch auf macOS)
+  httpx fastapi numpy`, then `.venv-test/Scripts/python -m pytest -q` → **1374 passed, 4 skipped** (2026-12-30, auch auf macOS)
 - **Prüfkommando: `node .claude/verify.js`** (gitignored, maschinen-lokal) — ruft die Suite im
   `.venv-test` auf.
   (skip = symlink test, Windows privilege). Suite must stay green.
@@ -39,7 +39,7 @@ wenn eine Datei dort gelesen wird; die Dateien unter `docs/claude/` laden NIE vo
 | HTTP-Schicht: server, Web-UI, ratelimit, wav, inline_ref, asr | `docs/claude/http-api.md` |
 | Engines F5/XTTS/Qwen/Pocket/OmniVoice, Custom-Modell, Sprachen | `docs/claude/engines.md` |
 | MOSS (PyTorch + ONNX, Streaming, Knistern, Sprache der Referenz) | `docs/claude/moss.md` |
-| torch-Kompatibilität: audio_compat, torch_compat (rocm_win: torchcodec-Sperre von coqui, fehlendes `torch.distributed`); Tempo auf rocm_win + Schalter `rocm_conv` | `docs/claude/torch-compat.md` |
+| torch-Kompatibilität: audio_compat, torch_compat; rocm_win komplett (Karte -> Chip -> Pakete, GPU-Probe und Kartenwahl neben einer iGPU, Tempo, Schalter `rocm_conv`) | `docs/claude/torch-compat.md` |
 | HuggingFace-Cache (`src/hfcache.py`: Cache-Ort, Symlink-Race, Xet-Warnung; wem gehört was unter `models/`) | `docs/claude/hfcache.md` |
 | Engine-Deinstallation (`src/install_state.py`, `src/uninstall.py`, `/engines`) | `docs/claude/engine-uninstall.md` |
 | Bootstrap: Installation, Lazy-Install, venv-Gruppen, Marker, Instanz-Lock, uv-Pin | `wrapper/bootstrap/CLAUDE.md` |
@@ -197,7 +197,7 @@ Nutzer nicht auswählbar, egal wie fertig sie im Wrapper ist.
   `deps.done` — a bad resolution raises `FatalError` (no marker) so the next run rebuilds, instead
   of freezing a venv that crashes on every infer with `Could not load libtorchcodec`.
 - **uv ist auf 0.13.17 gepinnt, nicht auf `latest` zurückstellen** (2026-12-30): uv >= 0.14 lehnt AMDs
-  `rocm_sdk_core`-Wheels ab (`amdclang++`). Details: `wrapper/bootstrap/CLAUDE.md` › Installation.
+  `rocm_sdk_core`-Wheels ab (`amdclang++`, auch in ROCm 7.14). Details: `wrapper/bootstrap/CLAUDE.md` › Installation.
 - **`uv run` MUST use `--no-project` in the install_* starters.** The starters call
   `uv run python bootstrap.py` and their cwd is `wrapper/`, which has a `pyproject.toml`. Without
   `--no-project`, `uv run` treats it as a project and **auto-creates + syncs `.venv` from pyproject**

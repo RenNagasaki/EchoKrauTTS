@@ -1,7 +1,8 @@
 """Let F5 and XTTS import on torch builds the engine libraries were not written for.
 
-AMD's native-Windows ROCm wheels (``rocm_win``) ship torch 2.9.1, built without
-``torch.distributed``. Two engine imports break on that build:
+Written for AMD's native-Windows ROCm wheels (``rocm_win``). Two engine imports
+break there, the first only on builds without ``torch.distributed`` (AMD's 2.9.1;
+2.12.0 has it again, so that stand-in stays idle):
 
 * **F5:** ``f5_tts.api`` imports vocos, which imports ``encodec`` 0.1.1. Its
   ``distrib.all_reduce`` has ``op=torch.distributed.ReduceOp.SUM`` as a default
@@ -62,7 +63,7 @@ def gpu_hidden() -> bool:
 
 
 def _hide_gpu(torch) -> None:
-    # Not HIP_VISIBLE_DEVICES: ROCm 7.2.1 crashes before it reads that.
+    # Not HIP_VISIBLE_DEVICES: a broken ROCm runtime can crash before it reads that.
     torch.cuda.is_available = lambda: False
     torch.cuda.device_count = lambda: 0
 

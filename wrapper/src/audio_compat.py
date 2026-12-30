@@ -8,8 +8,8 @@ no external binaries (see the README). From **torchaudio 2.9** onward, ``load``
 is an alias for ``load_with_torchcodec``: decoding moves to TorchCodec, which
 needs FFmpeg shared libraries on the machine.
 
-One backend cannot honour the pin: AMD's native-Windows ROCm build ships torch
-and torchaudio **2.9.1** and nothing older. Requiring every AMD user to install
+One backend cannot honour the pin: AMD's native-Windows ROCm build has no
+torchaudio below 2.9 (we install 2.11). Requiring every AMD user to install
 FFmpeg (and keeping torchcodec's version glued to torch's) would trade a
 self-contained install for a fragile one.
 

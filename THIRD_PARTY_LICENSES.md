@@ -87,6 +87,22 @@ coqui-tts in one resolution; OmniVoice into its own venv `.venv-omnivoice`; MOSS
 | [`tensorboardX`](https://github.com/lanpa/tensorboardX) | hard requirement of omnivoice (not used for inference) | MIT |
 | [`webdataset`](https://github.com/webdataset/webdataset) | hard requirement of omnivoice (its data-preparation scripts) | BSD-3-Clause |
 
+### AMD ROCm (native Windows with a supported Radeon card only)
+
+Installed next to torch from AMD's package index `repo.amd.com/rocm/whl-multi-arch`. The wheels carry almost no
+license metadata; the licenses below are from AMD's
+[ROCm license table](https://rocm.docs.amd.com/en/docs-7.14.0/about/license.html) (7.14.0, checked 2026-12-30),
+which notes that components may include third-party parts under additional licenses.
+
+| Package | Content | License |
+|---------|---------|---------|
+| `rocm`, `rocm-bootstrap` ([TheRock](https://github.com/ROCm/TheRock)) | meta package and loader | MIT |
+| `rocm-sdk-core` | HIP runtime (CLR), HIPCC | MIT |
+| | compiler (`llvm-project`) | Apache-2.0 WITH LLVM-exception |
+| | Comgr, device libraries | University of Illinois/NCSA |
+| `rocm-sdk-libraries`, `rocm-sdk-device-<chip>` | rocBLAS, hipBLAS, hipBLASLt, rocFFT, rocSPARSE, rocRAND, MIOpen and other math libraries, with the kernels per chip | MIT; rocSOLVER BSD-2-Clause; rocThrust Apache-2.0; hipCUB own BSD-style license |
+| `amd-torch-device-<chip>`, `amd-torchvision-device-<chip>` | GPU kernels of torch and [`torchvision`](https://github.com/pytorch/vision) | BSD-3-Clause, as torch and torchvision |
+
 ## Tooling (not installed into the venv)
 
 | Tool | Role | License |

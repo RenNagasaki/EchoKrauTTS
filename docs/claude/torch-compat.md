@@ -1,12 +1,39 @@
 # torch-Kompatibilität (`src/audio_compat.py`, `src/torch_compat.py`)
-Aus `wrapper/src/CLAUDE.md` verschoben (2026-12-05, Budget). Betrifft vor allem `rocm_win` (AMDs
-Windows-torch 2.9.1); Erkennung und Installation siehe `wrapper/src/CLAUDE.md` › gpu_detect und
-`wrapper/bootstrap/CLAUDE.md`.
+Aus `wrapper/src/CLAUDE.md` verschoben (2026-12-05, Budget). Betrifft vor allem `rocm_win`.
 
+## rocm_win: detection and packages (ROCm 7.14.0 / torch 2.12.0, 2026-12-30)
+- **Who takes the path:** `gpu_detect._detect_amd` matches the Windows display-adapter NAME against
+  `rocm_windows["gpu_pattern"]` (RX 9000, RX 7600-7900, PRO W7000, AI PRO); no match keeps DirectML -> CPU.
+  A heuristic, chosen because installing a multi-GB stack on every AMD machine and failing at the first
+  inference is worse. The engine treats `rocm_win` as fragile (worker build in try/except plus self-test,
+  CPU rebuild with a warning).
+- **Which packages:** `rocm_windows["devices"]` maps the name to a chip, first match wins (RX 7700S before RX 7700).
+  `Detection.torch_packages` = `torch[device-<chip>]`, `torchaudio`, `torchvision[device-<chip>]` with full
+  `+rocm7.14.0` versions from AMD's index, which serves every dependency itself. A supported card without a
+  chip, or a forced backend without a supported card, gets all five chips. `rocm_windows["device"]` overrides.
+  A forced `rocm_win` reads the adapter names, the other forced backends still probe nothing.
+- **An old `rocm_windows` block (wheel URLs, no `index_url`) or an unknown `device` is a localized
+  `ValueError`**, only on this path.
+- **What counts as installed:** torch's full version including the local part (PyPI has a CPU build of the same base
+  version), the kernel packages named by torch's own metadata (`_device_packages_problem`, without importing
+  torch), and the marker `torch-<group>`: cleared before each torch install, set after it returned. Wrong
+  torch = rebuild; missing kernels (swapped card) = install in place; missing marker = `--reinstall`,
+  because metadata does not prove that every file was written. All of it runs before the GPU check.
+- **Sizes (measured from the index):** download 1.5 GB (gfx1200/1201), 1.7 GB (gfx110x), 3.1 GB all five;
+  unpacked 4.1-4.4 GB, all five 6.7 GB.
+- **Workarounds on 2.12, read from AMD's wheels:** `torch.distributed` is back, so the `ReduceOp` stand-in is idle;
+  `torchaudio.load` is still a torchcodec alias, so `audio_compat` and the coqui guard stay; torch still reads
+  `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL`. Whether `rocm_conv=native` and AOTriton are still faster is
+  unmeasured on 7.14: the test kit's `xtts+miopen` and `f5+noaotriton` runs answer it.
+- **Proven on hardware so far (2026-12-30):** only OmniVoice with this torch on one RX 9070 XT, by hand. Install path,
+  card choice next to an integrated GPU and the other engines wait for the tester runs (RX 9060 XT, RX 9070 XT
+  with a monitor on the integrated graphics); RX 7000 has no tester.
+
+## Shims
 - `src/audio_compat.py` — `ensure_native_audio_loading()`: replaces `torchaudio.load` with a
   soundfile-based implementation **iff** torchaudio ≥ 2.9 AND torchcodec is absent (`_needs_shim` is
   pure → unit-testable without torch). Exists for exactly one backend: AMD's native-Windows ROCm
-  build ships torch/torchaudio **2.9.1** and nothing older, and from 2.9 `load` is an alias for
+  build has no torchaudio below 2.9 (we install 2.11), and from 2.9 `load` is an alias for
   `load_with_torchcodec` → system FFmpeg. Patching the attribute (rather than the call sites) is
   deliberate: both engines call `torchaudio.load` from inside third-party code
   (`f5_tts.utils_infer`, coqui XTTS) that we do not fork, and attribute lookup happens at call time,
@@ -16,7 +43,7 @@ Windows-torch 2.9.1); Erkennung und Installation siehe `wrapper/src/CLAUDE.md` �
   Zwei belegte Importfehler, beide vor jedem Wrapper-Code:
   - **F5:** `f5_tts.api` → vocos → `encodec` 0.1.1 (von vocos gepinnt, seit 2022 tot) hat
     `def all_reduce(..., op=torch.distributed.ReduceOp.SUM)`: der Default wird beim Import ausgewertet,
-    AMDs Build hat kein distributed → AttributeError. `prepare()` setzt einen `ReduceOp`-Platzhalter
+    AMDs 2.9.1 hatte kein distributed (2.12.0 hat es wieder) → AttributeError. `prepare()` setzt einen `ReduceOp`-Platzhalter
     (+ `is_initialized` → False), **nur** wenn `torch.distributed.is_available()` False ist; danach
     `audio_compat`. F5 nutzt den Mel-Vocos, encodec wird nie instanziiert.
   - **XTTS:** coqui-tts ab 0.27.4 wirft in `TTS/__init__` ImportError bei torch ≥ 2.9 ohne
@@ -86,18 +113,26 @@ Windows-torch 2.9.1); Erkennung und Installation siehe `wrapper/src/CLAUDE.md` �
   zeigt den wirksamen Wert. `_server_env(config)` behält seine Signatur (Tests patchen es einargumentig).
 
 ## GPU-Probe auf rocm_win (2026-12-30, Nutzer-Report RX 9070 XT + iGPU)
-- **Befund:** ROCm 7.2.1 stürzt beim ersten HIP-Aufruf in `amdhip64_7.dll` ab (0xC0000005), laut AMD offenbar,
-  wenn die integrierte Grafik ein Display treibt (ROCm/TheRock#9992). `HIP_VISIBLE_DEVICES` hilft auf 7.2.1 nicht,
-  der Absturz kommt vor dem Lesen. AMDs Ausweg: Monitor an die Grafikkarte. Ein nativer Absturz beendet den
-  Prozess, der CPU-Rückfall in `Engine.start` (ein `except`) greift also nie.
-- **`_check_gpu` im Bootstrap** rechnet in einem eigenen Prozess einmal auf der GPU (180 s Grenze), höchstens einmal je
-  Lauf, VOR jedem Engine-Import: f5-tts fragt `torch.cuda.is_available()` schon beim Import, die Engine-Prüfung
-  selbst würde abstürzen. Ein falsches oder kaputtes torch überspringt die Probe und führt wie bisher zum Neubau.
-  Nur `rocm_win`, nicht für Pocket (`.venv-cpu`).
+- **Finding (ROCm/TheRock#9992):** ROCm 7.2.1 crashed at the first HIP call (0xC0000005 in `amdhip64_7.dll`) while the
+  integrated graphics drove a display, before it read `HIP_VISIBLE_DEVICES`. 7.14 starts there, but lists the
+  integrated GPU as a second device, and computing on it still kills the process. A native crash cannot be
+  caught, so the CPU fallback in `Engine.start` never runs.
+- **`_check_gpu` in the bootstrap** computes once in its own process (180 s limit), at most once per run and BEFORE any
+  engine import: f5-tts asks `torch.cuda.is_available()` while importing. A wrong or broken torch skips it and
+  is rebuilt. Only `rocm_win`, not for Pocket (`.venv-cpu`).
+- **Choosing the card (`_try_gpu`): no process computes while it sees more than one device.** The first process lists the
+  names and computes only on a single supported device. With several, `_pick_device` takes the exact adapter
+  name, else a name of the installed chip (first when `device` is set), else `gpu_pattern`; `HIP_VISIBLE_DEVICES` goes into `os.environ`, so
+  the check, the download and the server inherit it, and the check asserts the name. If listing itself
+  crashes, `_search_devices` asks index 0-3 in separate masked processes (30 s each).
+  - A `HIP_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` of the user is kept and logged, no choice is made.
+  - No supported card in the list = failed check, with the names found. A forced `rocm_win` also computes on a
+    single unsupported device.
+  - `detection.json` gets `hip_device` (null = none usable) and `device_chips`; the test kit benches with it.
 - **`_run_probe` schreibt in eine Datei statt in eine Pipe:** das venv-`python.exe` ist unter Windows nur ein Launcher;
   nach dessen Ende hielte der echte Interpreter die Pipe offen und `subprocess.run` wartete trotz Timeout ewig.
-- **Folge eines Fehlschlags:** Qwen/OmniVoice → `FatalError` (Monitor-Hinweis nur bei nativem Absturz, sonst der
-  echte Fehler). F5/XTTS/MOSS → `config.gpu_backend = "cpu"` und `ECHOKRAUTTS_HIDE_GPU=1` für alle Kindprozesse;
+- **Folge eines Fehlschlags:** Qwen/OmniVoice → `FatalError` (Treiber-, dann Monitor-Hinweis nur bei nativem Absturz,
+  sonst der echte Fehler). F5/XTTS/MOSS → `config.gpu_backend = "cpu"` und `ECHOKRAUTTS_HIDE_GPU=1` für alle Kindprozesse;
   `torch_compat.prepare()` setzt damit `torch.cuda.is_available` auf False und `device_count` auf 0, MOSS ignoriert
   `moss_device=cuda`. Die venv-Gruppe folgt weiter `rocm_win`. F5/XTTS sind so sehr langsam (OpenBLAS), die Warnung
   nennt Pocket und MOSS. `main()` löscht eine geerbte Variable.

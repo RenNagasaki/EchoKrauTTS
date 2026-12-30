@@ -6,6 +6,15 @@ the release body (docs/claude/release-pipeline.md).
 
 ## Unreleased
 
+- **AMD on Windows: no more crash with a monitor on the integrated graphics.** The wrapper moves from ROCm 7.2.1 to
+  ROCm 7.14.0 (torch 2.12.0), picks your graphics card by name and hides the integrated GPU from it. Moving the
+  monitor cable is no longer needed. `HIP_VISIBLE_DEVICES`, if you set it, still decides.
+- **AMD on Windows: one new download.** The first start of each installed engine after the update rebuilds its Python
+  environment once: about 1.5 to 1.7 GB for ROCm and torch, plus the engine's packages. Models are kept.
+- **AMD on Windows: Radeon RX 7600 and RX 7700 now use the graphics card** (ROCm) instead of the CPU. The RX 7000
+  series is untested so far; if the card does not work, F5, XTTS and MOSS continue on the CPU with a warning.
+- Own settings in `rocm_windows` from an older `config.json` (wheel URLs) are refused with an explanation.
+
 ## 0.0.4.2
 
 - **AMD on Windows: new installations work again.** Since 17 December every new installation on an AMD card

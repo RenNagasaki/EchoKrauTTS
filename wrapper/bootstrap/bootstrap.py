@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -550,6 +551,38 @@ def _create_venv(
             delay *= 1.5
 
 
+def _torch_marker(group: str) -> str:
+    """The last torch install of ``group`` ran to its end (rocm_win only).
+
+    Package metadata does not prove that every file was written, and a GPU check
+    on half-installed kernels would blame the graphics card on every start.
+    """
+    return f"torch-{group}"
+
+
+def _torch_requirements(config, det) -> list[str]:
+    return det.torch_packages or [
+        f"torch=={det.torch_version or config.torch_version}",
+        f"torchaudio=={det.torchaudio_version or config.torchaudio_version}",
+    ]
+
+
+def _install_torch(
+    config, det, py: str, group: str, index: int, step: str, percent: int, reinstall: bool = False
+) -> None:
+    """Install (or put back) the pinned torch from the backend's index."""
+    if det.torch_packages:
+        _clear_done(_torch_marker(group))
+    ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.torch", backend=det.backend), percent=percent)
+    _run_uv(
+        ["pip", "install", "--python", py, *(["--reinstall"] if reinstall else []),
+         *_torch_requirements(config, det), "--index-url", det.torch_index_url],
+        index, step,
+    )
+    if det.torch_packages:
+        _mark_done(_torch_marker(group))
+
+
 def _install_engines(
     config, det, py: str, engine_ids: list[str], index: int, step: str, group: str | None = None
 ) -> None:
@@ -561,32 +594,8 @@ def _install_engines(
     engines asked for are installed (lazy install, 2026-11-12): a switch to
     another engine is a restart that installs that one.
     """
-    torch_version = det.torch_version or config.torch_version
-    torch_pin = f"torch=={torch_version}"
-    audio_pin = f"torchaudio=={det.torchaudio_version or config.torchaudio_version}"
-
-    if det.wheel_urls:
-        # ROCm on Windows needs its runtime SDK in the venv before torch, and it
-        # is installed from wheel URLs too (AMD publishes no index for Windows).
-        ndjson.progress(
-            index, TOTAL_STEPS, step, i18n.t("step.rocm_runtime"), percent=5
-        )
-        _run_uv(["pip", "install", "--python", py, *det.wheel_urls], index, step)
-
-    def install_torch(pct: int) -> None:
-        ndjson.progress(
-            index, TOTAL_STEPS, step, i18n.t("step.torch", backend=det.backend), percent=pct
-        )
-        if det.torch_wheel_urls:
-            _run_uv(["pip", "install", "--python", py, *det.torch_wheel_urls], index, step)
-            return
-        _run_uv(
-            ["pip", "install", "--python", py, torch_pin, audio_pin,
-             "--index-url", det.torch_index_url],
-            index, step,
-        )
-
-    install_torch(10)
+    group = group or engines.spec_for(engine_ids[0]).group
+    _install_torch(config, det, py, group, index, step, percent=10)
 
     # The wrapper itself (fastapi, uvicorn, soundfile, …) plus transformers inside
     # the group's pin. transformers is installed explicitly, not left to an
@@ -594,7 +603,6 @@ def _install_engines(
     # /asr-check needs it under every engine. The pin rides along with EVERY
     # engine install below, so a later addition cannot move it either.
     ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.wrapper_deps"), percent=30)
-    group = group or engines.spec_for(engine_ids[0]).group
     _run_uv(
         ["pip", "install", "--python", py, str(WRAPPER_ROOT), _group_transformers(config, group)],
         index, step,
@@ -611,7 +619,7 @@ def _install_engines(
     # Re-pin torch to undo any bump from the engine install, then drop the
     # unused torchcodec (audio loads via torchaudio.load → soundfile on the
     # pinned 2.7.x; torchcodec would re-introduce the FFmpeg requirement).
-    install_torch(75)
+    _install_torch(config, det, py, group, index, step, percent=75)
     ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.torchcodec_remove"), percent=85)
     procutil.run([str(_uv_path()), "pip", "uninstall", "--python", py, "torchcodec"])
 
@@ -626,7 +634,7 @@ def _install_engines(
         # along as an EXTRA index: the extras themselves live on PyPI, which
         # `--index-url` would replace outright.
         _run_uv(
-            ["pip", "install", "--python", py, extra, torch_pin, audio_pin,
+            ["pip", "install", "--python", py, extra, *_torch_requirements(config, det),
              "--extra-index-url", det.torch_index_url],
             index, step,
         )
@@ -730,16 +738,82 @@ def _signed_exit_code(code: int) -> int:
     return code - 0x1_0000_0000 if procutil.IS_WINDOWS and code > 0x7FFFFFFF else code
 
 
+_DEVICE_PACKAGES = """
+import importlib.metadata as m, re, sys
+def pins(dist, marker):
+    for line in m.requires(dist) or []:
+        pin = re.match(r"([\\w.-]+)\\s*==\\s*([^\\s;]+)", line)
+        if pin and re.search(marker, line):
+            yield pin.groups()
+def problem(chip):
+    wanted = list(pins("torch", "extra == .device-" + chip + "\\\\b"))
+    if not wanted:
+        return "torch knows no " + chip
+    for name, version in wanted:
+        try:
+            wanted += pins(name, "^rocm-sdk-device-")
+            found = m.version(name)
+        except m.PackageNotFoundError:
+            return name + " missing"
+        if found != version:
+            return name + " " + found + " instead of " + version
+    return ""
+problems = [problem(chip) for chip in sys.argv[2:]]
+bad = [p for p in problems if p]
+print(bad[0] if bad and (sys.argv[1] == "all" or len(bad) == len(problems)) else "")
+"""
+"""argv: ``all`` or ``any``, then chips. Prints what is wrong with their kernel packages, without importing torch."""
+
+
+def _device_packages_problem(config, det, py: str) -> str:
+    """What is wrong with the kernel packages of the card in this venv; "" when complete.
+
+    Without a card name (the adapter query failed, or a forced backend) one
+    complete chip is enough: a failed query must not start a 3 GB download.
+    """
+    guessed = not det.gpu_name and not (config.rocm_windows or {}).get("device")
+    proc = procutil.run([py, "-c", _DEVICE_PACKAGES, "any" if guessed else "all", *det.device_chips])
+    return (proc.stdout or "").strip() if proc.returncode == 0 else "package metadata unreadable"
+
+
+def _repair_torch(config, det, py: str, group: str) -> None:
+    """Complete a torch install that is right by version but not by its files or kernels."""
+    unfinished = not _is_done(_torch_marker(group))
+    problem = "interrupted install" if unfinished else _device_packages_problem(config, det, py)
+    if not problem:
+        return
+    ndjson.log(i18n.t("boot.torch_repair", problem=problem))
+    _install_torch(config, det, py, group, 4, "deps", percent=10, reinstall=unfinished)
+
+
 GPU_PROBE_TIMEOUT = 180.0
+GPU_SEARCH_TIMEOUT = 30.0
+GPU_SEARCH_DEVICES = 4
+GPU_VISIBLE_VARS = ("HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES")
 _GPU_PROBE_OK = "echokrautts-gpu-ok"
-_GPU_PROBE = (
-    "import torch; name = torch.cuda.get_device_name(0); "
-    "assert (torch.ones(1, device='cuda') + 1).item() == 2.0; "
-    f"print('{_GPU_PROBE_OK}', name)"
-)
+_GPU_NAMES = "echokrautts-gpu-names "
+_NO_DEVICE = "(?!)"
+_COMPUTE = f"assert (torch.ones(1, device='cuda') + 1).item() == 2.0; print('{_GPU_PROBE_OK}')"
+_GPU_LIST = f"""
+import json, re, sys, torch
+names = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+print('{_GPU_NAMES}' + json.dumps(names), flush=True)
+if not names:
+    torch.cuda.get_device_name(0)
+if len(names) == 1 and re.search(sys.argv[1], names[0], re.I):
+    {_COMPUTE}
+"""
+"""argv: pattern of the names it may compute on. Lists every device; computes only on a single matching one."""
+_GPU_CHECK = f"""
+import sys, torch
+name = torch.cuda.get_device_name(0)
+assert sys.argv[1] in ('', name), 'expected ' + sys.argv[1] + ', got ' + name
+{_COMPUTE}
+"""
+"""argv: name the visible device must have, or empty."""
 
 
-def _run_probe(cmd: list[str], timeout: float) -> tuple[int | None, str]:
+def _run_probe(cmd: list[str], timeout: float, env: dict | None = None) -> tuple[int | None, str]:
     """Run ``cmd``; its exit code (None = timed out) and its combined output.
 
     Output goes to a file, not a pipe: a venv's ``python.exe`` on Windows is a
@@ -748,7 +822,7 @@ def _run_probe(cmd: list[str], timeout: float) -> tuple[int | None, str]:
     """
     with tempfile.TemporaryFile() as sink:
         proc = subprocess.Popen(  # noqa: S603
-            cmd, stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            cmd, stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
             **procutil.NO_WINDOW_KWARGS,
         )
         try:
@@ -763,24 +837,120 @@ def _run_probe(cmd: list[str], timeout: float) -> tuple[int | None, str]:
         return code, sink.read().decode("utf-8", errors="replace")
 
 
-def _check_gpu(config, det, py: str, torch_version: str) -> bool:
+def _device_names(output: str) -> list[str] | None:
+    """The names ``_GPU_LIST`` printed, None when it did not get that far."""
+    for line in output.splitlines():
+        if line.startswith(_GPU_NAMES):
+            return json.loads(line[len(_GPU_NAMES):])
+    return None
+
+
+def _pick_device(config, det, names: list[str]) -> int | None:
+    """Index of the card the install was made for; None when no name fits."""
+    def plain(name: str) -> str:
+        return " ".join(name.split()).lower()
+
+    settings = config.rocm_windows or {}
+    pattern = settings.get("gpu_pattern") or _NO_DEVICE
+    fits = [
+        lambda name: bool(det.gpu_name) and plain(name) == plain(det.gpu_name),
+        lambda name: gpu_detect.rocm_chip(config, name) in det.device_chips,
+        lambda name: re.search(pattern, name, re.IGNORECASE) is not None,
+    ]
+    if settings.get("device"):
+        # A chip set by hand decides between two cards; gpu_name is only the first adapter.
+        fits[:2] = fits[1::-1]
+    for fit in fits:
+        for number, name in enumerate(names):
+            if name and fit(name):
+                return number
+    return None
+
+
+def _search_devices(py: str) -> list[str]:
+    """The device names, each asked for in its own process ("" = that one crashed).
+
+    For the case that merely listing all devices crashes on the integrated one.
+    """
+    names: list[str] = []
+    for number in range(GPU_SEARCH_DEVICES):
+        ndjson.progress(4, TOTAL_STEPS, "deps", i18n.t("step.gpu_search", number=number))
+        env = {**os.environ, "HIP_VISIBLE_DEVICES": str(number)}
+        _, output = _run_probe([py, "-c", _GPU_LIST, _NO_DEVICE], GPU_SEARCH_TIMEOUT, env)
+        found = _device_names(output)
+        if found == []:
+            break
+        names.append(found[0] if found else "")
+    return names
+
+
+def _record_device(det, hip_device: str | None) -> None:
+    """Add the choice to ``detection.json``, for the test kit and for support."""
+    cache = install_state.detection_path(STATE_DIR)
+    if not cache.exists():
+        return
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    data.update(hip_device=hip_device, device_chips=det.device_chips)
+    cache.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _try_gpu(config, det, py: str) -> tuple[int | None, str, str | None, str]:
+    """Choose the graphics card, hide the others from every later process, compute on it once.
+
+    ROCm 7.14 lists an integrated GPU next to the card, and computing on it kills
+    the process. So no process computes while it sees more than one device.
+    Returns exit code, output, a reason that is neither, and the visible device.
+    """
+    for var in GPU_VISIBLE_VARS:
+        value = os.environ.get(var)
+        if value:
+            ndjson.log(i18n.t("boot.gpu_visible_by_user", var=var, value=value))
+            return (*_run_probe([py, "-c", _GPU_CHECK, ""], GPU_PROBE_TIMEOUT), None, value)
+
+    forced = (config.gpu_backend or "").strip().lower() == "rocm_win"
+    supported = "" if forced else (config.rocm_windows or {}).get("gpu_pattern") or _NO_DEVICE
+    code, output = _run_probe([py, "-c", _GPU_LIST, supported], GPU_PROBE_TIMEOUT)
+    names = _device_names(output)
+    if names is None and (code is None or _is_native_crash(code)):
+        names = _search_devices(py)
+        if _pick_device(config, det, names) is None:
+            return code, output, None, ""
+    elif not names or (len(names) == 1 and (code != 0 or _GPU_PROBE_OK in output)):
+        return code, output, None, "0"
+
+    chosen = _pick_device(config, det, names)
+    if chosen is None:
+        found = ", ".join(name for name in names if name)
+        return code, output, i18n.t("boot.gpu_no_supported_device", names=found), ""
+    os.environ["HIP_VISIBLE_DEVICES"] = str(chosen)
+    ndjson.log(i18n.t("boot.gpu_selected", name=names[chosen], number=chosen))
+    return (*_run_probe([py, "-c", _GPU_CHECK, names[chosen]], GPU_PROBE_TIMEOUT), None, str(chosen))
+
+
+def _check_gpu(config, det, py: str, torch_version: str, group: str) -> bool:
     """Try the GPU in a throwaway process; True when the attempt was made.
 
-    ROCm on Windows can die inside its own DLL on the first HIP call (7.2.1 with
-    a display on the integrated graphics, ROCm/TheRock#9992). No ``except``
-    catches that, and f5-tts asks for the GPU at import, so it has to happen here
-    before any engine is imported. A torch that is wrong or does not import is
-    not this function's business: the foundation check rebuilds it.
+    ROCm on Windows can die inside its own DLL (7.2.1 on the first HIP call with
+    a display on the integrated graphics, 7.14 when computing on that GPU,
+    ROCm/TheRock#9992). No ``except`` catches that, and f5-tts asks for the GPU
+    at import, so it has to happen here before any engine is imported. A torch
+    that is wrong or does not import is not this function's business: the
+    foundation check rebuilds it.
     """
     if det.backend != "rocm_win" or _problem_of(_verify_torch, py, config, torch_version):
         return False
-    code, output = _run_probe([py, "-c", _GPU_PROBE], GPU_PROBE_TIMEOUT)
-    if code == 0 and _GPU_PROBE_OK in output:
+    _repair_torch(config, det, py, group)
+    code, output, reason, visible = _try_gpu(config, det, py)
+    works = reason is None and code == 0 and _GPU_PROBE_OK in output
+    _record_device(det, visible if works else None)
+    if works:
         return True
 
     spec = engines.spec_for(config.tts_backend)
-    crashed = code is not None and _is_native_crash(code)
-    if code is None:
+    crashed = reason is None and code is not None and _is_native_crash(code)
+    if reason is not None:
+        error = reason
+    elif code is None:
         error = f"no answer after {GPU_PROBE_TIMEOUT:.0f} s"
     elif crashed:
         error = f"exit code {_exit_code_text(code)}"
@@ -831,7 +1001,7 @@ def step_deps(config, det: gpu_detect.Detection) -> None:
     # re-download torch and, on Windows, collide with whatever still holds
     # `.venv\Scripts` (live, 2026-11-12: the retry after a failed XTTS install
     # died with os error 5 after a minute of waiting). So: reuse it.
-    probed = _venv_python(group).exists() and _check_gpu(config, det, py, torch_version)
+    probed = _venv_python(group).exists() and _check_gpu(config, det, py, torch_version, group)
     problem = (
         _foundation_problem(group, config, torch_version)
         if has_marker or _venv_python(group).exists()
@@ -869,14 +1039,15 @@ def step_deps(config, det: gpu_detect.Detection) -> None:
             _clear_done(_engine_marker(engine_id))
 
     ndjson.progress(index, TOTAL_STEPS, step, i18n.t("step.venv_create"))
-    # A backend may demand its own interpreter: AMD's native-Windows ROCm wheels
-    # are cp312-only, while everything else runs on the configured 3.11. uv
-    # fetches a missing Python itself, so this needs no extra step.
+    # A backend may bring its own interpreter: native-Windows ROCm runs on 3.12,
+    # everything else on the configured 3.11. uv fetches a missing Python itself,
+    # so this needs no extra step.
     python_version = det.python_version or config.python_version
+    _clear_done(_torch_marker(group))
     _create_venv(python_version, index, step, target=_env_dir(group))
     _install_engines(config, det, py, [spec.id], index, step, group=group)
     if not probed:
-        _check_gpu(config, det, py, torch_version)
+        _check_gpu(config, det, py, torch_version, group)
     # Verify BEFORE marking done: an engine's resolution can leave a PyPI CPU
     # torch + torchcodec behind, which loads fine and crashes on the first
     # ``torchaudio.load``. Fail loudly so no marker caches a broken venv.
@@ -1095,9 +1266,9 @@ def _verify_f5(py: str, config=None) -> None:
 def _verify_torch(py: str, config, expected_version: str | None = None) -> None:
     """Assert the venv ended up with the pinned, torchcodec-free torch.
 
-    ``expected_version`` lets a backend override the configured pin — AMD's
-    native-Windows ROCm build only exists as torch 2.9.1, so comparing against
-    ``config.torch_version`` there would fail a correct install. torchcodec must
+    ``expected_version`` lets a backend override the configured pin. With a local
+    part (``2.12.0+rocm7.14.0``) the whole version has to match: PyPI has a CPU
+    build of the same base version. torchcodec must
     still be absent either way: ``audio_compat`` keeps ``torchaudio.load``
     decoding through soundfile, so torchcodec would only re-introduce the FFmpeg
     dependency the wrapper avoids.
@@ -1115,8 +1286,10 @@ def _verify_torch(py: str, config, expected_version: str | None = None) -> None:
         info = json.loads(proc.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError) as exc:
         raise FatalError(f"torch verification: unparseable output {proc.stdout!r}") from exc
-    base = str(info.get("v", "")).split("+")[0]
-    if base != expected or info.get("codec"):
+    found = str(info.get("v", ""))
+    if "+" not in expected:
+        found = found.split("+")[0]
+    if found != expected or info.get("codec"):
         raise FatalError(
             f"torch verification failed: installed={info!r}; "
             f"expected torch=={expected} and no torchcodec. "

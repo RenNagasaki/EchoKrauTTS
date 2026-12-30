@@ -13,7 +13,7 @@ die Erkennung in `src/gpu_detect.py` (siehe `wrapper/src/CLAUDE.md`).
   - Der Marker `uv.done` zählt nicht mehr, nur die Datei. Ein uv aus dem PATH wird nur übernommen, wenn seine
     KOPIE genau die gepinnte Version meldet (PATH-Einträge können Shims sein).
 - **GPU-Probe auf rocm_win** (`_check_gpu`, in `step_deps` direkt nach der torch-Prüfung): Details
-  `docs/claude/torch-compat.md` › GPU-Probe.
+  `docs/claude/torch-compat.md` › GPU-Probe (wählt auch die Karte neben einer iGPU).
 - **Der Server stirbt vor `ready` → genau ein fatales Event** (`boot.server_died` mit Exit-Code), außer der Server
   hat selbst schon eins geschickt (`_StartOutcome` liest seine NDJSON-Zeilen mit). Windows-Absturzcodes gehen
   als signed 32 bit an den Host: `SystemExit(0xC0000005)` würde zu -1 überlaufen („code -1“ im Report).
@@ -75,15 +75,11 @@ die Erkennung in `src/gpu_detect.py` (siehe `wrapper/src/CLAUDE.md`).
   coqui/numpy auf torch 2.4.1 sauber laufen. Recherche dazu: es gibt **keinen Ersatz** — `torchruntime`
   (gepflegt, Release 2026-09-03) wählt für jede AMD-Karte unter Windows weiterhin DirectML, Microsofts
   Nachfolger ist ONNX-Runtime (kein PyTorch-Backend), ZLUDA ist Alpha und wieder Hobbyprojekt.
-- **`bootstrap.step_deps` has two install shapes now:** index-based (`torch==<pin> --index-url …`,
-  every other backend) and **wheel-URL-based** (`det.wheel_urls` → ROCm runtime first, then
-  `det.torch_wheel_urls`). The venv is created with `det.python_version or config.python_version`
-  (AMD's wheels are cp312-only; uv fetches the interpreter itself), and `_verify_torch` takes an
-  `expected_version` so the 2.9.1 build is not rejected against the 2.7.0 pin. The re-pin after the
-  engine install happens on BOTH shapes — f5-tts/coqui can otherwise pull a stock torch over AMD's
-  build. torchcodec stays uninstalled everywhere (`audio_compat` covers 2.9's `load`; coqui's
-  import guard for torch ≥ 2.9 without torchcodec is passed by `torch_compat.import_coqui()`, see
-  `docs/claude/torch-compat.md`).
+- **One install shape: torch from the backend's index (`_install_torch`).** `det.torch_packages` (rocm_win: exact versions
+  plus the chip's extra) or the two pins. The venv uses `det.python_version or config.python_version`,
+  `_verify_torch` takes an `expected_version`, and torch is re-pinned after the engine install: f5-tts/coqui can
+  otherwise pull a stock torch over AMD's build. rocm_win also has the marker `torch-<group>` and a repair in
+  place before the GPU check: `docs/claude/torch-compat.md` › rocm_win. torchcodec stays uninstalled everywhere.
 - **F5/XTTS-Probes laden `torch_compat` aus DIESEM Wrapper (2026-12-05).** `_compat_statement` setzt
   `WRAPPER_ROOT` vorn auf `sys.path` und ruft `prepare()` (XTTS zusätzlich `import_coqui()`) vor dem
   Import. Grund: die Probe läuft per `py -c` ohne cwd im venv, `src` wäre sonst die dort installierte

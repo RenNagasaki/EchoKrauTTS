@@ -198,34 +198,32 @@ class Config:
     # installed torch cannot serve. See ``gpu_detect.detect_backend``.
     gpu_backend: str = "auto"
     # Native-Windows ROCm install (AMD's own build). Data, not code, so bumping
-    # to a newer ROCm release is an edit here — the URLs are version-specific and AMD
-    # publishes no pip index for Windows, only individual wheels.
-    #
-    # Three things differ from every other backend and all three are AMD's doing:
-    #   * Python 3.12 only (the wheels are cp312; the rest of the wrapper runs 3.11)
-    #   * torch 2.9.1 — and torchaudio 2.9 turned ``load`` into a torchcodec alias
-    #     that needs system FFmpeg, which ``audio_compat`` patches back out
-    #   * wheels by URL, so there is nothing to ``--index-url`` against
-    # ``gpu_pattern`` matches the GPU names AMD lists as supported (Radeon 9000
-    # series and select 7000). Widen it here if AMD adds hardware; a card that
-    # does not match keeps the old DirectML→CPU path instead of installing a
-    # multi-GB stack that cannot run.
+    # to a newer ROCm release is an edit here.
+    #   * Python 3.12: what AMD and our testers ran; the rest of the wrapper runs 3.11
+    #   * torchaudio >= 2.9 turned ``load`` into a torchcodec alias that needs
+    #     system FFmpeg, which ``audio_compat`` patches back out
+    #   * the GPU kernels are separate packages, one extra (``device-<chip>``) per chip
+    # ``gpu_pattern`` decides which cards take this path at all; a card that does
+    # not match keeps DirectML->CPU. ``devices`` maps the card's name to its chip,
+    # first match wins; a matching card missing there gets the kernels of every
+    # chip. ``device`` names the chip by hand. ``torch_index_override`` replaces
+    # ``index_url``, so a mirror has to carry these packages.
     rocm_windows: dict = field(
         default_factory=lambda: {
             "python": "3.12",
-            "torch_version": "2.9.1",
-            "gpu_pattern": r"RX\s*9\d{3}|RX\s*7[89]\d{2}|Radeon\s+Pro\s+W7|Radeon\s+AI\s+PRO",
-            "wheels": [
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl",
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl",
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl",
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm-7.2.1.tar.gz",
+            "index_url": "https://repo.amd.com/rocm/whl-multi-arch/",
+            "torch_version": "2.12.0+rocm7.14.0",
+            "torchaudio_version": "2.11.0+rocm7.14.0",
+            "torchvision_version": "0.27.0+rocm7.14.0",
+            "gpu_pattern": r"RX\s*9\d{3}|RX\s*7[6-9]\d{2}|Radeon\s+Pro\s+W7|Radeon\s+AI\s+PRO",
+            "devices": [
+                [r"RX\s*906\d", "gfx1200"],
+                [r"RX\s*907\d|AI\s+PRO\s+R9[67]00", "gfx1201"],
+                [r"RX\s*79\d{2}|PRO\s+W7[89]00", "gfx1100"],
+                [r"RX\s*7700S|RX\s*76\d{2}|PRO\s+W7[56]00", "gfx1102"],
+                [r"RX\s*7[78]\d{2}|PRO\s+W7700", "gfx1101"],
             ],
-            "torch_wheels": [
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl",
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl",
-                "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl",
-            ],
+            "device": "",
         }
     )
     # rocm_win only: who runs convolutions (ROCM_CONV_MODES). "native" turns MIOpen

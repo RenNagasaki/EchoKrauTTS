@@ -16,19 +16,19 @@
   "gpu_backend": "auto",
   "rocm_windows": {
     "python": "3.12",
-    "torch_version": "2.9.1",
-    "gpu_pattern": "RX\\s*9\\d{3}|RX\\s*7[89]\\d{2}|Radeon\\s+Pro\\s+W7|Radeon\\s+AI\\s+PRO",
-    "wheels": [
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl",
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl",
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl",
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm-7.2.1.tar.gz"
+    "index_url": "https://repo.amd.com/rocm/whl-multi-arch/",
+    "torch_version": "2.12.0+rocm7.14.0",
+    "torchaudio_version": "2.11.0+rocm7.14.0",
+    "torchvision_version": "0.27.0+rocm7.14.0",
+    "gpu_pattern": "RX\\s*9\\d{3}|RX\\s*7[6-9]\\d{2}|Radeon\\s+Pro\\s+W7|Radeon\\s+AI\\s+PRO",
+    "devices": [
+      ["RX\\s*906\\d", "gfx1200"],
+      ["RX\\s*907\\d|AI\\s+PRO\\s+R9[67]00", "gfx1201"],
+      ["RX\\s*79\\d{2}|PRO\\s+W7[89]00", "gfx1100"],
+      ["RX\\s*7700S|RX\\s*76\\d{2}|PRO\\s+W7[56]00", "gfx1102"],
+      ["RX\\s*7[78]\\d{2}|PRO\\s+W7700", "gfx1101"]
     ],
-    "torch_wheels": [
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl",
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl",
-      "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl"
-    ]
+    "device": ""
   },
   "samples_dir": "samples",
   "voicepack_auto_download": true,

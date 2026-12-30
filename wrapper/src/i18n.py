@@ -187,11 +187,35 @@ MESSAGES: dict[str, dict[str, str]] = {
         "fr": "Le téléchargement {url} est endommagé ou a été modifié (SHA256 attendu {expected}, obtenu {found}). Veuillez réessayer.",
         "ja": "ダウンロード {url} が破損しているか改変されています（期待した SHA256 {expected}、実際 {found}）。もう一度お試しください。",
     },
+    "boot.torch_repair": {
+        "en": "Completing the ROCm packages for this graphics card ({problem}) …",
+        "de": "Vervollständige die ROCm-Pakete für diese Grafikkarte ({problem}) …",
+        "fr": "Complément des paquets ROCm pour cette carte graphique ({problem}) …",
+        "ja": "このグラフィックカード用の ROCm パッケージを補完しています（{problem}）…",
+    },
+    "boot.gpu_selected": {
+        "en": "Several GPUs found, using {name} (HIP_VISIBLE_DEVICES={number})",
+        "de": "Mehrere GPUs gefunden, verwende {name} (HIP_VISIBLE_DEVICES={number})",
+        "fr": "Plusieurs GPU trouvés, utilisation de {name} (HIP_VISIBLE_DEVICES={number})",
+        "ja": "複数の GPU が見つかりました。{name} を使用します（HIP_VISIBLE_DEVICES={number}）",
+    },
+    "boot.gpu_visible_by_user": {
+        "en": "{var}={value} is set on this system; the graphics card is not chosen automatically",
+        "de": "{var}={value} ist auf diesem System gesetzt; die Grafikkarte wird nicht automatisch gewählt",
+        "fr": "{var}={value} est défini sur ce système ; la carte graphique n'est pas choisie automatiquement",
+        "ja": "このシステムでは {var}={value} が設定されているため、グラフィックカードは自動選択されません",
+    },
+    "boot.gpu_no_supported_device": {
+        "en": "no supported graphics card among the GPUs ROCm sees ({names}); set HIP_VISIBLE_DEVICES to choose one yourself",
+        "de": "keine unterstützte Grafikkarte unter den GPUs, die ROCm sieht ({names}); mit HIP_VISIBLE_DEVICES lässt sich eine von Hand wählen",
+        "fr": "aucune carte graphique prise en charge parmi les GPU vus par ROCm ({names}) ; définissez HIP_VISIBLE_DEVICES pour en choisir une vous-même",
+        "ja": "ROCm が認識した GPU（{names}）に対応グラフィックカードがありません。HIP_VISIBLE_DEVICES で手動指定できます",
+    },
     "boot.gpu_probe_crashed": {
-        "en": "{name} cannot start: AMD's GPU runtime (ROCm) crashes on this system ({error}). If a monitor is connected to the mainboard, connect it to the graphics card, restart the PC and try again; also update the graphics driver.",
-        "de": "{name} kann nicht starten: AMDs GPU-Laufzeit (ROCm) stürzt auf diesem System ab ({error}). Falls ein Monitor am Mainboard angeschlossen ist, schließe ihn an die Grafikkarte an, starte den PC neu und versuche es erneut; aktualisiere auch den Grafiktreiber.",
-        "fr": "{name} ne peut pas démarrer : l'environnement GPU d'AMD (ROCm) plante sur ce système ({error}). Si un écran est branché sur la carte mère, branchez-le sur la carte graphique, redémarrez le PC et réessayez ; mettez aussi à jour le pilote graphique.",
-        "ja": "{name} を起動できません: AMD の GPU ランタイム（ROCm）がこのシステムでクラッシュします（{error}）。モニターがマザーボードに接続されている場合は、グラフィックカードに接続し直し、PC を再起動してから再試行してください。グラフィックドライバーも更新してください。",
+        "en": "{name} cannot start: AMD's GPU runtime (ROCm) crashes on this system ({error}). Update the graphics driver, restart the PC and try again. If it still crashes and a monitor is connected to the mainboard, connect it to the graphics card.",
+        "de": "{name} kann nicht starten: AMDs GPU-Laufzeit (ROCm) stürzt auf diesem System ab ({error}). Aktualisiere den Grafiktreiber, starte den PC neu und versuche es erneut. Stürzt sie weiter ab und ein Monitor ist am Mainboard angeschlossen, schließe ihn an die Grafikkarte an.",
+        "fr": "{name} ne peut pas démarrer : l'environnement GPU d'AMD (ROCm) plante sur ce système ({error}). Mettez à jour le pilote graphique, redémarrez le PC et réessayez. S'il plante encore et qu'un écran est branché sur la carte mère, branchez-le sur la carte graphique.",
+        "ja": "{name} を起動できません: AMD の GPU ランタイム（ROCm）がこのシステムでクラッシュします（{error}）。グラフィックドライバーを更新し、PC を再起動してから再試行してください。それでもクラッシュし、モニターがマザーボードに接続されている場合は、グラフィックカードに接続し直してください。",
     },
     "boot.gpu_probe_failed": {
         "en": "{name} cannot start: the graphics card does not work with AMD's GPU runtime (ROCm): {error}. Update the graphics driver and try again, or choose another engine.",
@@ -212,10 +236,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ja": "グラフィックカードを使用できません（{error}）。{name} は通常どおり CPU で動作します",
     },
     "boot.gpu_crash_hint": {
-        "en": "AMD's GPU runtime (ROCm) crashed. If a monitor is connected to the mainboard, connect it to the graphics card and restart the PC; also update the graphics driver.",
-        "de": "AMDs GPU-Laufzeit (ROCm) ist abgestürzt. Falls ein Monitor am Mainboard angeschlossen ist, schließe ihn an die Grafikkarte an und starte den PC neu; aktualisiere auch den Grafiktreiber.",
-        "fr": "L'environnement GPU d'AMD (ROCm) a planté. Si un écran est branché sur la carte mère, branchez-le sur la carte graphique et redémarrez le PC ; mettez aussi à jour le pilote graphique.",
-        "ja": "AMD の GPU ランタイム（ROCm）がクラッシュしました。モニターがマザーボードに接続されている場合は、グラフィックカードに接続し直して PC を再起動してください。グラフィックドライバーも更新してください。",
+        "en": "AMD's GPU runtime (ROCm) crashed. Update the graphics driver and restart the PC. If it still crashes and a monitor is connected to the mainboard, connect it to the graphics card.",
+        "de": "AMDs GPU-Laufzeit (ROCm) ist abgestürzt. Aktualisiere den Grafiktreiber und starte den PC neu. Stürzt sie weiter ab und ein Monitor ist am Mainboard angeschlossen, schließe ihn an die Grafikkarte an.",
+        "fr": "L'environnement GPU d'AMD (ROCm) a planté. Mettez à jour le pilote graphique et redémarrez le PC. S'il plante encore et qu'un écran est branché sur la carte mère, branchez-le sur la carte graphique.",
+        "ja": "AMD の GPU ランタイム（ROCm）がクラッシュしました。グラフィックドライバーを更新して PC を再起動してください。それでもクラッシュし、モニターがマザーボードに接続されている場合は、グラフィックカードに接続し直してください。",
     },
     "boot.extra_model_failed": {
         "en": "Additional download {module} failed — {name} keeps running, but slower",
@@ -252,6 +276,18 @@ MESSAGES: dict[str, dict[str, str]] = {
         "de": "rocm_conv muss einer dieser Werte sein: {modes}, erhalten: '{value}'.",
         "fr": "rocm_conv doit valoir l'une de ces valeurs : {modes}, reçu : '{value}'.",
         "ja": "rocm_conv は {modes} のいずれかである必要があります（指定値: '{value}'）。",
+    },
+    "config.rocm_windows_incomplete": {
+        "en": "rocm_windows in the configuration has no '{field}': it is incomplete or from an older version. Your own rocm_windows setting replaces the whole block: remove it, or copy the current block from config.json and change that.",
+        "de": "rocm_windows in der Konfiguration hat kein '{field}': Es ist unvollständig oder stammt aus einer älteren Version. Eine eigene rocm_windows-Einstellung ersetzt den ganzen Block: Entferne sie oder übernimm den aktuellen Block aus config.json und ändere diesen.",
+        "fr": "rocm_windows n'a pas de '{field}' dans la configuration : il est incomplet ou vient d'une version antérieure. Votre propre réglage rocm_windows remplace tout le bloc : supprimez-le, ou reprenez le bloc actuel de config.json et modifiez-le.",
+        "ja": "設定の rocm_windows に '{field}' がありません。不完全か、古いバージョンのものです。独自の rocm_windows 設定はブロック全体を置き換えます。削除するか、config.json の現在のブロックをコピーして変更してください。",
+    },
+    "config.rocm_windows_device": {
+        "en": "rocm_windows.device must be empty or one of {chips}, got '{value}'.",
+        "de": "rocm_windows.device muss leer oder einer dieser Werte sein: {chips}, erhalten: '{value}'.",
+        "fr": "rocm_windows.device doit être vide ou valoir l'une de ces valeurs : {chips}, reçu : '{value}'.",
+        "ja": "rocm_windows.device は空か {chips} のいずれかである必要があります（指定値: '{value}'）。",
     },
     "config.response_cache_minutes_invalid": {
         "en": "response_cache_minutes must be 0 (off), a positive number of minutes or -1 (keep forever), got '{value}'.",
@@ -309,9 +345,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "fr": "Dossier venv verrouillé, attente de {delay} s (tentative {attempt}/{attempts} échouée) …",
         "ja": "venv フォルダーがロック中、{delay} 秒待機します（試行 {attempt}/{attempts} 失敗）…",
     },
-    "step.rocm_runtime": {
-        "en": "Installing ROCm runtime (Windows) …", "de": "Installiere ROCm-Laufzeit (Windows) …",
-        "fr": "Installation du runtime ROCm (Windows) …", "ja": "ROCm ランタイム（Windows）をインストール中 …",
+    "step.gpu_search": {
+        "en": "Looking for the graphics card (GPU {number}) …", "de": "Suche die Grafikkarte (GPU {number}) …",
+        "fr": "Recherche de la carte graphique (GPU {number}) …", "ja": "グラフィックカードを検索中（GPU {number}）…",
     },
     "step.torch": {
         "en": "Installing PyTorch ({backend}) …", "de": "Installiere PyTorch ({backend}) …",

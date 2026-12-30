@@ -210,6 +210,15 @@ def test_kit_batch_file_has_crlf_and_runs_the_runner_for_rocm_win(kit):
     assert b'"%~dp0tools\\windows-test-all.ps1" -ExpectBackend rocm_win -Pack' in bat
 
 
+def test_kit_bench_sees_only_the_device_the_bootstrap_chose(kit):
+    """Computing on an integrated GPU kills the process, and the bench runs outside the bootstrap."""
+    script = kit["zip"].read("tools/windows-test-all.ps1").decode("ascii")
+    assert script.count("--bench 2>&1") == 1
+    bench = script[script.index("function Invoke-Bench"):script.index("function Write-Packages")]
+    assert "--bench 2>&1" in bench
+    assert bench.index("$env:HIP_VISIBLE_DEVICES = $device") < bench.index("--bench 2>&1") < bench.index("= $before")
+
+
 def test_kit_powershell_runners_are_ascii(kit):
     """Windows PowerShell 5.1 reads a BOM-less script as ANSI, so non-ASCII text would be mangled."""
     kit["zip"].read("tools/windows-test-all.ps1").decode("ascii")

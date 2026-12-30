@@ -273,7 +273,7 @@ The bootstrap **detects your hardware** (the "detect GPU" step) and installs the
 | Hardware | Windows | Linux |
 |----------|---------|-------|
 | **NVIDIA** | ✅ CUDA (cu128 for Blackwell/sm≥12, else cu126) | ✅ CUDA |
-| **AMD** | ✅ ROCm for Radeon 9000 / select 7000 (AMD's cp312 wheels, installed automatically); other cards ⚠️ DirectML → **CPU**. See [AMD GPUs](#amd-gpus) | ✅ ROCm (reported as a CUDA device) |
+| **AMD** | ✅ ROCm for Radeon RX 9000, RX 7600 to 7900 and PRO W7000 (AMD's own build, installed automatically); other cards ⚠️ DirectML → **CPU**. See [AMD GPUs](#amd-gpus) | ✅ ROCm (reported as a CUDA device) |
 | **Intel dGPU** | ⚠️ XPU detected, but XTTS maps it to CPU and F5 self-tests → typically **CPU** | ⚠️ same |
 | **No GPU / other** | 🐢 CPU | 🐢 CPU |
 
@@ -312,9 +312,9 @@ container. Cards whose gfx version ROCm does not accept can often be spoofed to 
 one with `HSA_OVERRIDE_GFX_VERSION` (commented out in the compose file).
 
 **Native Windows, no container:** supported through AMD's own ROCm build, automatically. The
-bootstrap reads the display-adapter name and, if it matches AMD's supported hardware (Radeon 9000
-series and select 7000 — the pattern lives in `rocm_windows.gpu_pattern`), installs the ROCm stack
-instead of the DirectML fallback. Nothing to configure; `/health` reports what was chosen.
+bootstrap reads the display-adapter name and, if it matches AMD's supported hardware (Radeon RX 9000,
+RX 7600 to 7900, PRO W7000 and AI PRO; the pattern lives in `rocm_windows.gpu_pattern`), installs the
+ROCm stack instead of the DirectML fallback. Nothing to configure; `/health` reports what was chosen.
 `rocm_conv` (`F5W_ROCM_CONV`) chooses who runs convolutions there: `native` (default; MIOpen off,
 torch's own GEMM path), `miopen` or `miopen-benchmark`. On an RX 9060 XT MIOpen spent seconds on every
 new tensor shape, so `native` made XTTS, Qwen and OmniVoice several times faster. The bootstrap also
@@ -324,15 +324,25 @@ native Windows ROCm.
 
 Three things about that path are unlike every other backend, all of them AMD's doing:
 
-- **Python 3.12.** The wheels are cp312-only, so this one venv is built on 3.12 while the rest of the
-  wrapper runs on the configured 3.11. `uv` fetches the interpreter itself.
-- **Wheels by URL, not an index.** AMD publishes no pip index for Windows, so the ROCm runtime
-  (`rocm_sdk_*`) and torch/torchaudio/torchvision are installed from individual URLs, listed under
-  `rocm_windows` in `config.json`. **Bumping to a newer ROCm release is an edit there, not a code
-  change.**
-- **torch 2.9.1**, whose torchaudio turns `load` into a torchcodec alias that would need system
-  FFmpeg. The wrapper patches `torchaudio.load` back to its bundled soundfile decoder at startup
+- **Python 3.12.** This one venv is built on 3.12, the version the AMD path is tested with, while the rest
+  of the wrapper runs on the configured 3.11. `uv` fetches the interpreter itself.
+- **One kernel package per chip.** torch 2.12.0 for ROCm 7.14.0 comes from AMD's package index
+  (`rocm_windows.index_url`), with the GPU kernels of your card only: about 1.5 to 1.7 GB of downloads. The
+  chip follows from the card's name (`rocm_windows.devices`); a supported card the list does not know gets
+  the kernels of every chip (about 3 GB). Set `rocm_windows.device` (`gfx1100`, `gfx1101`, `gfx1102`,
+  `gfx1200` or `gfx1201`) to choose by hand. **Bumping to a newer ROCm release is an edit in `config.json`,
+  not a code change.**
+- **torchaudio 2.11**, which turns `load` into a torchcodec alias that would need system FFmpeg. The
+  wrapper patches `torchaudio.load` back to its bundled soundfile decoder at startup
   (`src/audio_compat.py`), so the install stays free of external binaries like every other backend.
+
+**Integrated graphics next to the card:** ROCm lists both, and computing on the integrated one crashes the
+process. The bootstrap picks the graphics card by name and hides the others (`HIP_VISIBLE_DEVICES`), so a
+monitor on the mainboard is no problem. Set `HIP_VISIBLE_DEVICES` yourself to overrule the choice.
+
+**Two supported Radeon cards:** the first one Windows lists is used. For the other one set
+`rocm_windows.device` to its chip: that installs its kernels and also selects the card. If you set
+`HIP_VISIBLE_DEVICES` to the other card instead, set `rocm_windows.device` as well, or its kernels are missing.
 
 Because the card is matched **by name**, the engine treats this backend as fragile: if the worker
 fails to build or fails its self-test, it rebuilds on CPU and says so in the log rather than
